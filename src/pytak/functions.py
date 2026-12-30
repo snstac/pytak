@@ -33,6 +33,7 @@ from typing import Iterable, Mapping, NamedTuple, Optional, Tuple, Union
 from urllib.parse import ParseResult, urlparse, unquote, urlunparse
 
 import pytak
+from pytak._xml import MAX_XML_BYTES, parse_xml
 import pytak.crypto_classes  # pylint: disable=cyclic-import
 
 
@@ -61,7 +62,7 @@ def split_host(host: str, port: Union[int, None] = None) -> Tuple[str, int]:
     """Split a host:port string or host, port params into a host,port tuple."""
     addr: str
     _port: str
-    
+
     if ":" in host:
         addr, _port = host.split(":")
         port = int(_port)
@@ -177,9 +178,7 @@ def parse_mqtt_url(url: Union[str, ParseResult]) -> MqttUrlParts:
         )
 
     use_tls = base_scheme == "mqtts"
-    default_port = (
-        pytak.DEFAULT_MQTTS_PORT if use_tls else pytak.DEFAULT_MQTT_PORT
-    )
+    default_port = pytak.DEFAULT_MQTTS_PORT if use_tls else pytak.DEFAULT_MQTT_PORT
 
     host = _url.hostname or ""
     if not host:
@@ -349,9 +348,9 @@ def cot_event(
     for key, value in optional_attrs.items():
         if value:
             event.set(key, str(value))
-    for key, value in (extra_attrs or {}).items():
-        if value is not None:
-            event.set(str(key), str(value))
+    for key, extra in (extra_attrs or {}).items():
+        if extra is not None:
+            event.set(str(key), str(extra))
 
     event.append(point if point is not None else cot_point(lat, lon, ce, hae, le))
 
@@ -391,13 +390,14 @@ def sanitize_url_credentials(url: str) -> str:
     return urlunparse(parsed)
 
 
-def hello_event(uid: Optional[bytes] = None) -> bytes:
+def hello_event(uid: Union[str, bytes, None] = None) -> bytes:
     """Generate a Hello CoT Event."""
-    uid = uid or "takPing"
-    return gen_cot(uid=uid, cot_type="t-x-d-d")
+    if isinstance(uid, bytes):
+        uid = uid.decode("utf-8")
+    return gen_cot(uid=uid or "takPing", cot_type="t-x-d-d") or b""
 
 
-def unzip_file(zip_src: bytes, zip_dest: Union[bytes, None] = None) -> str:
+def unzip_file(zip_src: str, zip_dest: Optional[str] = None) -> str:
     """Unzips a given zip file, returning the destination path."""
     _zip_dest: str = zip_dest or tempfile.mkdtemp(prefix="pytak_dp_")
     with zipfile.ZipFile(zip_src, "r") as zip_ref:
@@ -419,16 +419,19 @@ def find_file(search_dir: str, glob: str) -> str:
 def find_cert(search_dir: str, cert_path: str) -> str:
     """Find a cert file within a search dir after extracting the basename."""
     cert_file: str = os.path.basename(cert_path)
-    assert cert_file
+    if not cert_file:
+        raise ValueError("Invalid certificateLocation in preferences")
     return find_file(search_dir, cert_file)
 
 
 def load_preferences(pref_path: str, search_dir: str) -> dict:
     """Load preferences file into a dict."""
-    with open(pref_path, "rb+") as pref_fd:
-        pref_data: bytes = pref_fd.read()
-
-    root: ET.Element = ET.fromstring(pref_data)
+    with open(pref_path, "rb") as pref_fd:
+        pref_data = pref_fd.read(MAX_XML_BYTES + 1)
+    try:
+        root = parse_xml(pref_data)
+    except (ET.ParseError, ValueError) as exc:
+        raise ValueError("Invalid or oversized preferences XML") from exc
     entries: list = root.findall(".//entry")
 
     prefs: dict = {
@@ -439,11 +442,12 @@ def load_preferences(pref_path: str, search_dir: str) -> dict:
 
     # Determine the COT URL, client certificate and password
     for entry in entries:
-        if entry.attrib["key"] == "connectString0":
+        key = entry.get("key")
+        if key == "connectString0":
             prefs["connect_string"] = entry.text
-        if entry.attrib["key"] == "clientPassword":
+        if key == "clientPassword":
             prefs["client_password"] = entry.text
-        if entry.attrib["key"] == "certificateLocation":
+        if key == "certificateLocation" and entry.text:
             prefs["certificate_location"] = find_cert(search_dir, entry.text)
 
     return prefs
@@ -451,8 +455,15 @@ def load_preferences(pref_path: str, search_dir: str) -> dict:
 
 def connectString2url(conn_str: str) -> str:  # pylint: disable=invalid-name
     """Convert a TAK-style connectString into a URL."""
-    uri_parts = conn_str.split(":")
-    return f"{uri_parts[2]}://{uri_parts[0]}:{uri_parts[1]}"
+    parts = conn_str.rsplit(":", 2)
+    if len(parts) != 3 or not all(parts):
+        raise ValueError("Invalid connectString0 in preferences")
+    host, port, scheme = parts
+    if not port.isdecimal() or not 1 <= int(port) <= 65535:
+        raise ValueError("Invalid connectString0 port in preferences")
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"{scheme}://{host}:{port}"
 
 
 def cot2xml(event: pytak.COTEvent) -> ET.Element:
@@ -549,23 +560,29 @@ def tak_pong() -> bytes:
     event.set("type", "t-x-d-d")
     event.set("uid", "takPong")
     event.set("how", "m-g")
-    
+
     # Optimized: Compute time once and reuse
     current_time: str = pytak.cot_time()
     event.set("time", current_time)
     event.set("start", current_time)
     event.set("stale", pytak.cot_time(3600))
-    
+
     return ET.tostring(event)
 
 
-async def enroll_tak(host: str, username: str, password: str, passphrase: Optional[str] = None) -> Tuple[str, str]:
+async def enroll_tak(
+    host: str, username: str, password: str, passphrase: Optional[str] = None
+) -> Tuple[str, str]:
     enrollment = pytak.crypto_classes.CertificateEnrollment()
-    passphrase = secrets.token_urlsafe(pytak.DEFAULT_TLS_ENROLLMENT_CERT_PASSPHRASE_LENGTH) if passphrase is None else passphrase
+    passphrase = (
+        secrets.token_urlsafe(pytak.DEFAULT_TLS_ENROLLMENT_CERT_PASSPHRASE_LENGTH)
+        if passphrase is None
+        else passphrase
+    )
 
     # Create a temporary file to store the certificate
     output_path = None
-    
+
     # Use tempfile to create a temp file for the cert
     with tempfile.NamedTemporaryFile(suffix=".p12", delete=False) as tmpfile:
         output_path = tmpfile.name
@@ -576,7 +593,7 @@ async def enroll_tak(host: str, username: str, password: str, passphrase: Option
         password=password,
         output_path=output_path,
         passphrase=passphrase,
-        trust_all=True
+        trust_all=True,
     )
 
     return output_path, passphrase
@@ -598,6 +615,8 @@ async def decode_response(response):
         except json.JSONDecodeError:
             # If still fails, return the text content
             response_data = response_text
-            print(f"Failed to decode JSON: {json_error}. Returning text content instead.")
+            print(
+                f"Failed to decode JSON: {json_error}. Returning text content instead."
+            )
             print(f"Response text: {response_text}")
     return response_data

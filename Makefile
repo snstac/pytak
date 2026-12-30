@@ -88,6 +88,14 @@ checkmetadata:
 mypy:
 	mypy --strict .
 
+# Python 3.11-3.13: python -m pip install -e '.[test,quality]'
+.PHONY: check-offline
+check-offline:
+	python3 -m pytest --disable-socket --allow-unix-socket -rs
+	ruff check
+	ruff format --check
+	mypy src/pytak
+
 pytest:
 	python3 -m pytest
 

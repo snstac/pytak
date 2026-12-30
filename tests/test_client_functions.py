@@ -18,7 +18,6 @@
 
 """PyTAK Tests."""
 
-
 import asyncio
 import errno
 import os
@@ -65,6 +64,7 @@ except ImportError:
             assert self.await_args.args == args
             assert self.await_args.kwargs == kwargs
 
+
 @pytest.fixture(params=["tcp", "udp"])
 def gen_url(request) -> ParseResult:
     """Generate a Parsed URL for tests fixtures."""
@@ -74,7 +74,7 @@ def gen_url(request) -> ParseResult:
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp():
+async def test_protocol_factory_udp(udp_sockets):
     """Test creating a UDP reader & writer with `pytak.protocol_factory()`."""
     test_url1: str = "udp://localhost"
     config: dict = {"COT_URL": test_url1}
@@ -84,7 +84,7 @@ async def test_protocol_factory_udp():
 
 
 @pytest.mark.asyncio
-async def test_txworker_factory_udp():
+async def test_txworker_factory_udp(udp_sockets):
     test_url1: str = "udp://localhost"
 
     config_p = ConfigParser()
@@ -98,7 +98,7 @@ async def test_txworker_factory_udp():
 
 
 @pytest.mark.asyncio
-async def test_rxworker_factory_udp():
+async def test_rxworker_factory_udp(udp_sockets):
     test_url1: str = "udp://localhost"
 
     config_p = ConfigParser()
@@ -182,7 +182,7 @@ def test_get_ssl_ctx_removes_pkcs12_temporary_pems(tmp_path, load_error):
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp_broadcast():
+async def test_protocol_factory_udp_broadcast(udp_sockets):
     """Test creating a broadcast UDP reader & writer with `pytak.protocol_factory()`."""
     test_url1: str = "udp+broadcast://localhost:6666"
     config: dict = {"COT_URL": test_url1}
@@ -192,7 +192,7 @@ async def test_protocol_factory_udp_broadcast():
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp_multicast():
+async def test_protocol_factory_udp_multicast(udp_sockets):
     """Test creating a multicast UDP reader & writer with `pytak.protocol_factory()`."""
     test_url1: str = "udp://239.2.3.1"
     config: dict = {"COT_URL": test_url1}
@@ -202,17 +202,17 @@ async def test_protocol_factory_udp_multicast():
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp_multicast_wo():
+async def test_protocol_factory_udp_multicast_wo(udp_sockets):
     """Test creating a multicast UDP writer only with `pytak.protocol_factory()`."""
     test_url1: str = "udp+wo://239.2.3.1"
     config: dict = {"COT_URL": test_url1}
     reader, writer = await pytak.protocol_factory(config)
-    assert reader == None
+    assert reader is None
     assert isinstance(writer, pytak.asyncio_dgram.DatagramClient)
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp_multicast_ro():
+async def test_protocol_factory_udp_multicast_ro(udp_sockets):
     """Test creating a multicast UDP reader only with `pytak.protocol_factory()`."""
     test_url1: str = "udp+ro://239.2.3.1"
     config: dict = {"COT_URL": test_url1}
@@ -431,9 +431,7 @@ async def test_discard_rx_worker_does_not_enqueue():
     config = config_p["test"]
     rx_q = asyncio.Queue()
     mock_reader = mock.MagicMock()
-    mock_reader.readuntil = AsyncMock(
-        return_value=b'<event version="2.0"></event>'
-    )
+    mock_reader.readuntil = AsyncMock(return_value=b'<event version="2.0"></event>')
     worker = DiscardRXWorker(rx_q, config, mock_reader)
     await worker.run_once()
     assert rx_q.empty()
@@ -454,8 +452,12 @@ async def test_protocol_factory_tcp():
     """Test creating a TCP reader & writer with `pytak.protocol_factory()`."""
     test_url1: str = "tcp://localhost"
     config: dict = {"COT_URL": test_url1}
-    with mock.patch("socket.socket.connect"):
+    streams = (asyncio.StreamReader(), mock.Mock(spec=asyncio.StreamWriter))
+    with mock.patch(
+        "asyncio.open_connection", AsyncMock(return_value=streams)
+    ) as connect:
         reader, writer = await pytak.protocol_factory(config)
+        connect.assert_awaited_once_with("localhost", int(pytak.DEFAULT_COT_PORT))
         assert isinstance(reader, asyncio.StreamReader)
         assert isinstance(writer, asyncio.StreamWriter)
 
@@ -515,9 +517,7 @@ async def test_main_bootstraps_downstream_create_tasks():
 
     with mock.patch(
         "pytak.client_functions.importlib.__import__", return_value=fake_app
-    ), mock.patch(
-        "pytak.client_functions.pytak.CLITool", return_value=fake_clitool
-    ):
+    ), mock.patch("pytak.client_functions.pytak.CLITool", return_value=fake_clitool):
         await pytak.client_functions.main("fakeapp", config, config_p)
 
     assert fake_clitool.create_workers.call_count == 1
@@ -549,9 +549,7 @@ async def test_main_bootstraps_import_other_configs():
 
     with mock.patch(
         "pytak.client_functions.importlib.__import__", return_value=fake_app
-    ), mock.patch(
-        "pytak.client_functions.pytak.CLITool", return_value=fake_clitool
-    ):
+    ), mock.patch("pytak.client_functions.pytak.CLITool", return_value=fake_clitool):
         await pytak.client_functions.main("fakeapp", config, config_p)
 
     assert fake_clitool.create_workers.call_count == 2
@@ -590,16 +588,12 @@ async def test_run_with_reconnect_backs_off_transient_failures():
     fake_loop = mock.MagicMock()
     fake_loop.time.side_effect = [0, 0.1, 1, 1.1, 2]
 
-    with mock.patch(
-        "pytak.client_functions.main", new=fake_main
-    ), mock.patch(
+    with mock.patch("pytak.client_functions.main", new=fake_main), mock.patch(
         "pytak.client_functions.asyncio.sleep", new=fake_sleep
     ), mock.patch(
         "pytak.client_functions.asyncio.get_running_loop", return_value=fake_loop
     ):
-        await pytak.client_functions.run_with_reconnect(
-            "fakeapp", config, config_p
-        )
+        await pytak.client_functions.run_with_reconnect("fakeapp", config, config_p)
 
     assert fake_main.call_count == 3
     assert fake_sleep.call_args_list == [mock.call(1), mock.call(2)]
@@ -630,16 +624,12 @@ async def test_run_with_reconnect_resets_after_stable_session():
     fake_loop = mock.MagicMock()
     fake_loop.time.side_effect = [0, 0.1, 1, 11, 12]
 
-    with mock.patch(
-        "pytak.client_functions.main", new=fake_main
-    ), mock.patch(
+    with mock.patch("pytak.client_functions.main", new=fake_main), mock.patch(
         "pytak.client_functions.asyncio.sleep", new=fake_sleep
     ), mock.patch(
         "pytak.client_functions.asyncio.get_running_loop", return_value=fake_loop
     ):
-        await pytak.client_functions.run_with_reconnect(
-            "fakeapp", config, config_p
-        )
+        await pytak.client_functions.run_with_reconnect("fakeapp", config, config_p)
 
     assert fake_sleep.call_args_list == [mock.call(1), mock.call(1)]
 
@@ -657,9 +647,7 @@ async def test_run_with_reconnect_keeps_configuration_errors_fatal():
         new=AsyncMock(side_effect=ValueError("invalid setting")),
     ), mock.patch("pytak.client_functions.asyncio.sleep", new=fake_sleep):
         with pytest.raises(ValueError, match="invalid setting"):
-            await pytak.client_functions.run_with_reconnect(
-                "fakeapp", config, config_p
-            )
+            await pytak.client_functions.run_with_reconnect("fakeapp", config, config_p)
 
     fake_sleep.assert_not_called()
 
@@ -677,9 +665,7 @@ async def test_run_with_reconnect_keeps_local_os_errors_fatal():
         new=AsyncMock(side_effect=FileNotFoundError("missing local input")),
     ), mock.patch("pytak.client_functions.asyncio.sleep", new=fake_sleep):
         with pytest.raises(FileNotFoundError, match="missing local input"):
-            await pytak.client_functions.run_with_reconnect(
-                "fakeapp", config, config_p
-            )
+            await pytak.client_functions.run_with_reconnect("fakeapp", config, config_p)
 
     fake_sleep.assert_not_called()
 
@@ -709,12 +695,10 @@ async def test_run_with_reconnect_retries_transient_udp_permission_error():
     )
     fake_sleep = AsyncMock()
 
-    with mock.patch(
-        "pytak.client_functions.main", new=fake_main
-    ), mock.patch("pytak.client_functions.asyncio.sleep", new=fake_sleep):
-        await pytak.client_functions.run_with_reconnect(
-            "fakeapp", config, config_p
-        )
+    with mock.patch("pytak.client_functions.main", new=fake_main), mock.patch(
+        "pytak.client_functions.asyncio.sleep", new=fake_sleep
+    ):
+        await pytak.client_functions.run_with_reconnect("fakeapp", config, config_p)
 
     assert fake_main.call_count == 2
     fake_sleep.assert_called_once_with(1)
@@ -767,9 +751,9 @@ async def test_run_with_reconnect_retries_tak_enrollment_resolution():
 
     with mock.patch(
         "pytak.client_functions.resolve_tak_url", new=fake_resolve
-    ), mock.patch(
-        "pytak.client_functions.main", new=fake_main
-    ), mock.patch("pytak.client_functions.asyncio.sleep", new=fake_sleep):
+    ), mock.patch("pytak.client_functions.main", new=fake_main), mock.patch(
+        "pytak.client_functions.asyncio.sleep", new=fake_sleep
+    ):
         await pytak.client_functions.run_with_reconnect(
             "fakeapp", config, config_p, tak_url
         )
@@ -805,9 +789,7 @@ def test_cli_builds_downstream_config_and_calls_main():
         return_value=Namespace(CONFIG_FILE="missing.ini", PREF_PACKAGE=None),
     ), mock.patch(
         "pytak.client_functions.os.path.exists", return_value=False
-    ), mock.patch(
-        "pytak.client_functions.main", new=fake_main
-    ), mock.patch(
+    ), mock.patch("pytak.client_functions.main", new=fake_main), mock.patch(
         "pytak.client_functions.platform.node", return_value="testnode"
     ):
         pytak.client_functions.cli("fakeapp")

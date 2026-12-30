@@ -69,8 +69,7 @@ def _awaitable(value=None, exc=None):
 
 def test_parse_tak_url_non_numeric_port_keeps_host():
     result = cf.parse_tak_url(
-        "tak://com.atakmap.app/enroll?host=takserver.example.com:abc"
-        "&username=u&token=t"
+        "tak://com.atakmap.app/enroll?host=takserver.example.com:abc&username=u&token=t"
     )
     assert result["hostname"] == "takserver.example.com:abc"
     assert result["port"] == pytak.DEFAULT_TAK_STREAMING_PORT
@@ -90,8 +89,7 @@ def test_cached_cert_valid_rejects_p12_without_certificate(tmp_path):
     p12 = tmp_path / "c.p12"
     p12.write_bytes(b"data")
     with mock.patch(
-        "cryptography.hazmat.primitives.serialization.pkcs12."
-        "load_key_and_certificates",
+        "cryptography.hazmat.primitives.serialization.pkcs12.load_key_and_certificates",
         return_value=(None, None, None),
     ):
         assert cf._cached_cert_valid(str(p12), "pw") is False
@@ -108,9 +106,8 @@ def test_cached_cert_valid_legacy_not_valid_after(tmp_path, days, expected):
         )
     )
     with mock.patch(
-        "cryptography.hazmat.primitives.serialization.pkcs12."
-        "load_key_and_certificates",
-        return_value=(None, cert, None),
+        "cryptography.hazmat.primitives.serialization.pkcs12.load_key_and_certificates",
+        return_value=(object(), cert, None),
     ):
         assert cf._cached_cert_valid(str(p12), "", buffer_days=30) is expected
 
@@ -162,8 +159,12 @@ async def test_server_cert_fingerprint_async_success_and_failure():
 
 
 @pytest.mark.asyncio
-async def test_resolve_tak_url_cache_hit_records_missing_server_fingerprint(tmp_path):
-    """A cache hit with no stored server fingerprint stores the current one."""
+async def test_missing_server_fingerprint_requires_enrollment(tmp_path):
+    """Do not pin the live fingerprint to a possibly stale cached certificate."""
+
+    async def enroll(self, **kwargs):
+        Path(kwargs["output_path"]).write_bytes(b"renewed")
+
     url = "tak://com.atakmap.app/enroll?host=takserver.example.com&username=u&token=t"
     with mock.patch("pathlib.Path.home", return_value=tmp_path):
         p12_path, pass_path = cf._cert_cache_paths(
@@ -173,14 +174,17 @@ async def test_resolve_tak_url_cache_hit_records_missing_server_fingerprint(tmp_
         Path(pass_path).write_text("secret")
         with mock.patch.object(
             cf, "_server_cert_fingerprint_async", _awaitable("fp1")
-        ), mock.patch.object(cf, "_cached_cert_valid", return_value=True):
+        ), mock.patch.object(cf, "_cached_cert_valid", return_value=True), mock.patch(
+            "pytak.crypto_classes.CertificateEnrollment.begin_enrollment", enroll
+        ):
             result = await cf.resolve_tak_url(url)
 
     fp_path = Path(cf._cert_cache_server_fingerprint_path(p12_path))
     assert fp_path.read_text() == "fp1"
     assert oct(fp_path.stat().st_mode & 0o777) == "0o600"
     assert result["PYTAK_TLS_CLIENT_CERT"] == p12_path
-    assert result["PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"] == "secret"
+    assert Path(p12_path).read_bytes() == b"renewed"
+    assert result["PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"] != "secret"
 
 
 # ---------------------------------------------------------------------------
@@ -393,6 +397,8 @@ async def test_ws_factory_403_removes_cached_cert(tmp_path, monkeypatch):
     p12.write_bytes(b"p12")
     passfile = cache / "cached.pass"
     passfile.write_text("pw")
+    fingerprint = cache / "cached.server"
+    fingerprint.write_text("old")
     exc = aiohttp.WSServerHandshakeError(mock.MagicMock(), (), status=403)
     fake = _FakeWSSession(exc=exc)
     config = _section(
@@ -408,6 +414,7 @@ async def test_ws_factory_403_removes_cached_cert(tmp_path, monkeypatch):
             await cf.ws_factory(asyncio.Queue(), asyncio.Queue(), config)
     assert not p12.exists()
     assert not passfile.exists()
+    assert not fingerprint.exists()
     assert fake.closed
 
 
@@ -656,8 +663,8 @@ async def test_udp_broadcast_writer_enables_so_broadcast():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows binds all")
 @pytest.mark.asyncio
-async def test_udp_reader_bind_in_use_is_not_masked_and_closes_writer():
-    holder = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+async def test_udp_reader_bind_in_use_is_not_masked_and_closes_writer(udp_sockets):
+    holder = cf.socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     holder.bind(("127.0.0.1", 0))
     port = holder.getsockname()[1]
     writer = mock.MagicMock()
@@ -674,7 +681,7 @@ async def test_udp_reader_bind_in_use_is_not_masked_and_closes_writer():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows binds all")
 @pytest.mark.asyncio
-async def test_udp_broadcast_reader_bind_error_not_retried_on_any():
+async def test_udp_broadcast_reader_bind_error_not_retried_on_any(udp_sockets):
     """Broadcast keeps binding to the named address; errors propagate."""
     with pytest.raises(OSError) as excinfo:
         await cf.create_udp_client(urlparse("udp+broadcast+ro://192.0.2.10:0"))
@@ -682,8 +689,8 @@ async def test_udp_broadcast_reader_bind_error_not_retried_on_any():
 
 
 @pytest.mark.asyncio
-async def test_udp_reuseport_unavailable_is_tolerated():
-    real_socket = socket.socket
+async def test_udp_reuseport_unavailable_is_tolerated(udp_sockets):
+    real_socket = cf.socket.socket
 
     class NoReusePort(real_socket):
         def setsockopt(self, level, option, value):
@@ -703,7 +710,7 @@ async def test_udp_reuseport_unavailable_is_tolerated():
 
 
 @pytest.mark.asyncio
-async def test_udp_multicast_membership_failure_closes_everything():
+async def test_udp_multicast_membership_failure_closes_everything(udp_sockets):
     writer = mock.MagicMock()
     fake_reader = mock.MagicMock()
     fake_reader.socket.setsockopt.side_effect = OSError(errno.ENODEV, "no iface")
@@ -718,7 +725,7 @@ async def test_udp_multicast_membership_failure_closes_everything():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows binds all")
 @pytest.mark.asyncio
-async def test_udp_multicast_reader_joins_group():
+async def test_udp_multicast_reader_joins_group(udp_sockets):
     reader, writer = await cf.create_udp_client(urlparse("udp+ro://239.2.3.1:0"))
     try:
         assert writer is None
@@ -728,7 +735,7 @@ async def test_udp_multicast_reader_joins_group():
 
 
 @pytest.mark.asyncio
-async def test_udp_reader_none_from_socket_returns_writer():
+async def test_udp_reader_none_from_socket_returns_writer(udp_sockets):
     writer = mock.MagicMock()
     patcher, _ = _patch_dgconnect(writer)
     with patcher, mock.patch.object(cf, "from_socket", _awaitable(None)):

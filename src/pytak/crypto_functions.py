@@ -35,7 +35,6 @@ INSTALL_MSG = (
 # Check if cryptography is installed
 USE_CRYPTOGRAPHY = False
 try:
-    from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.serialization import (
         pkcs12,
@@ -45,7 +44,6 @@ try:
     )
     from cryptography.x509 import Certificate
     from cryptography.x509.oid import NameOID
-    from cryptography.hazmat.primitives.asymmetric import rsa
 
     USE_CRYPTOGRAPHY = True
 except ImportError:
@@ -95,7 +93,7 @@ def convert_cert(cert_path: str, cert_pass: str) -> dict:
     if not USE_CRYPTOGRAPHY:
         raise ValueError(INSTALL_MSG)
 
-    cert_paths = {
+    cert_paths: Dict[str, Optional[str]] = {
         "pk_pem_path": None,
         "cert_pem_path": None,
         "ca_pem_path": None,
@@ -148,7 +146,8 @@ def _pkcs12_friendly_name(cert: Certificate) -> Optional[bytes]:
     try:
         attrs = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
         if attrs:
-            return attrs[0].value.encode("utf-8")
+            value = attrs[0].value
+            return value if isinstance(value, bytes) else value.encode("utf-8")
     except (ValueError, UnicodeEncodeError):
         pass
     return None
@@ -157,9 +156,7 @@ def _pkcs12_friendly_name(cert: Certificate) -> Optional[bytes]:
 def _cas_for_pkcs12(ca_list: List[Certificate]) -> Optional[Tuple[Any, ...]]:
     if not ca_list:
         return None
-    return tuple(
-        pkcs12.PKCS12Certificate(c, _pkcs12_friendly_name(c)) for c in ca_list
-    )
+    return tuple(pkcs12.PKCS12Certificate(c, _pkcs12_friendly_name(c)) for c in ca_list)
 
 
 def pkcs12_encryption_for_atak_compatible(
@@ -275,7 +272,7 @@ def write_enrollment_artifacts(
         f.write(cert.public_bytes(encoding=serialization.Encoding.PEM))
     os.chmod(cert_path, 0o644)
 
-    if ca_list:
+    if ca_path and trust_p12_path:
         with open(ca_path, "w", encoding="utf-8") as f:
             for ca_cert in ca_list:
                 f.write(
@@ -319,26 +316,25 @@ def convert_p12_to_pem(output_path: str, passphrase: str) -> Tuple[str, str]:
         p12_data, passphrase.encode()
     )
     _require_key_and_cert(private_key, cert, output_path)
-    
+    assert private_key is not None and cert is not None
+
     # Write PEM files
     pem_key_path = output_path + ".key.pem"
     pem_cert_path = output_path + ".cert.pem"
-    
+
     with open(pem_key_path, "wb") as key_file:
         key_file.write(
             private_key.private_bytes(
-                Encoding.PEM,
-                PrivateFormat.TraditionalOpenSSL,
-                NoEncryption()
+                Encoding.PEM, PrivateFormat.TraditionalOpenSSL, NoEncryption()
             )
         )
-        
+
     with open(pem_cert_path, "wb") as cert_file:
         cert_file.write(cert.public_bytes(Encoding.PEM))
         if additional_certs:
             for ca in additional_certs:
                 cert_file.write(ca.public_bytes(Encoding.PEM))
-                
+
     return pem_key_path, pem_cert_path
 
 
@@ -346,8 +342,10 @@ def create_ssl_context(output_path, passphrase):
     """Creates an SSL Context from a PKCS#12 certificate container."""
     # Convert the .p12 file to PEM format
     pem_key_path, pem_cert_path = convert_p12_to_pem(output_path, passphrase)
-    print(f"Converted PKCS#12 to PEM. Key path: {pem_key_path}, Cert path: {pem_cert_path}")
-    
+    print(
+        f"Converted PKCS#12 to PEM. Key path: {pem_key_path}, Cert path: {pem_cert_path}"
+    )
+
     # Create an SSL context using the PEM files
     # ssl_context = ssl.create_default_context()
     ssl_context = ssl._create_unverified_context()

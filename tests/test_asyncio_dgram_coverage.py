@@ -6,6 +6,8 @@
 import asyncio
 import socket
 import sys
+import tempfile
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -15,10 +17,26 @@ from pytak import asyncio_dgram
 LOOPBACK = ("127.0.0.1", 0)
 
 
+@pytest.fixture
+def short_dir():
+    # macOS has a 104-byte sun_path, often shorter than pytest's TMPDIR.
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        yield Path(directory)
+
+
+@pytest.fixture
+def addresses(request):
+    """Keep real datagram round trips even with Internet sockets disabled."""
+    if request.config.getoption("--disable-socket", default=False):
+        directory = request.getfixturevalue("short_dir")
+        return tuple(str(directory / name) for name in ("server", "a", "b"))
+    return LOOPBACK, None, None
+
+
 @pytest.mark.asyncio
-async def test_bind_connect_roundtrip():
-    server = await asyncio_dgram.bind(LOOPBACK)
-    client = await asyncio_dgram.connect(server.sockname)
+async def test_bind_connect_roundtrip(addresses):
+    server = await asyncio_dgram.bind(addresses[0])
+    client = await asyncio_dgram.connect(server.sockname, local_addr=addresses[1])
     try:
         assert isinstance(server, asyncio_dgram.DatagramServer)
         assert isinstance(client, asyncio_dgram.DatagramClient)
@@ -42,8 +60,8 @@ async def test_bind_connect_roundtrip():
 
 
 @pytest.mark.asyncio
-async def test_send_and_recv_after_close_raise_transport_closed():
-    server = await asyncio_dgram.bind(LOOPBACK)
+async def test_send_and_recv_after_close_raise_transport_closed(addresses):
+    server = await asyncio_dgram.bind(addresses[0])
     server.close()
     with pytest.raises(asyncio_dgram.TransportClosed):
         await server.send(b"x", ("127.0.0.1", 9))
@@ -52,8 +70,8 @@ async def test_send_and_recv_after_close_raise_transport_closed():
 
 
 @pytest.mark.asyncio
-async def test_recv_pending_raises_when_connection_lost():
-    server = await asyncio_dgram.bind(LOOPBACK)
+async def test_recv_pending_raises_when_connection_lost(addresses):
+    server = await asyncio_dgram.bind(addresses[0])
     pending = asyncio.ensure_future(server.recv())
     await asyncio.sleep(0)
     server.close()
@@ -62,8 +80,8 @@ async def test_recv_pending_raises_when_connection_lost():
 
 
 @pytest.mark.asyncio
-async def test_exception_property_raises_queued_error():
-    server = await asyncio_dgram.bind(LOOPBACK)
+async def test_exception_property_raises_queued_error(addresses):
+    server = await asyncio_dgram.bind(addresses[0])
     try:
         server._excq.put_nowait(OSError("queued"))
         with pytest.raises(OSError, match="queued"):
@@ -74,10 +92,10 @@ async def test_exception_property_raises_queued_error():
 
 
 @pytest.mark.asyncio
-async def test_bind_and_connect_unix_path(tmp_path):
+async def test_bind_and_connect_unix_path(short_dir):
     if sys.platform == "win32" or not hasattr(socket, "AF_UNIX"):
         pytest.skip("AF_UNIX datagram sockets unavailable")
-    path = tmp_path / "s.sock"
+    path = short_dir / "s.sock"
     server = await asyncio_dgram.bind(path)
     client = await asyncio_dgram.connect(path)
     try:
@@ -91,13 +109,16 @@ async def test_bind_and_connect_unix_path(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_from_socket_unconnected_and_connected():
-    srv_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    srv_sock.bind(LOOPBACK)
+async def test_from_socket_unconnected_and_connected(addresses):
+    family = socket.AF_INET if addresses[0] == LOOPBACK else socket.AF_UNIX
+    srv_sock = socket.socket(family, socket.SOCK_DGRAM)
+    srv_sock.bind(addresses[0])
     server = await asyncio_dgram.from_socket(srv_sock)
     assert isinstance(server, asyncio_dgram.DatagramServer)
 
-    cli_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    cli_sock = socket.socket(family, socket.SOCK_DGRAM)
+    if addresses[1]:
+        cli_sock.bind(addresses[1])
     cli_sock.connect(server.sockname)
     client = await asyncio_dgram.from_socket(cli_sock)
     try:
@@ -112,12 +133,9 @@ async def test_from_socket_unconnected_and_connected():
 
 @pytest.mark.asyncio
 async def test_from_socket_rejects_bad_type_and_family():
-    tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        with pytest.raises(TypeError, match="socket type"):
-            await asyncio_dgram.from_socket(tcp)
-    finally:
-        tcp.close()
+    tcp = mock.Mock(family=socket.AF_INET, type=socket.SOCK_STREAM)
+    with pytest.raises(TypeError, match="socket type"):
+        await asyncio_dgram.from_socket(tcp)
 
     fake = mock.MagicMock()
     fake.family = -1
@@ -239,10 +257,10 @@ def test_fanout_close_closes_all():
 
 
 @pytest.mark.asyncio
-async def test_fanout_over_real_loopback_clients():
-    server = await asyncio_dgram.bind(LOOPBACK)
-    c1 = await asyncio_dgram.connect(server.sockname)
-    c2 = await asyncio_dgram.connect(server.sockname)
+async def test_fanout_over_real_loopback_clients(addresses):
+    server = await asyncio_dgram.bind(addresses[0])
+    c1 = await asyncio_dgram.connect(server.sockname, local_addr=addresses[1])
+    c2 = await asyncio_dgram.connect(server.sockname, local_addr=addresses[2])
     fan = asyncio_dgram.DatagramFanoutClient([c1, c2])
     try:
         await fan.send(b"fan")

@@ -23,6 +23,7 @@ import errno
 import hashlib
 import importlib
 import ipaddress
+import json
 import logging
 import os
 import platform
@@ -42,7 +43,7 @@ from configparser import ConfigParser, SectionProxy
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import ParseResult, urlparse, parse_qs
-from typing import Any, Awaitable, Callable, Optional, Tuple, Union
+from typing import Any, Awaitable, Callable, Iterator, Optional, Set, Tuple, Union
 
 import pytak
 
@@ -56,12 +57,13 @@ from pytak.asyncio_dgram import (
 )
 
 from pytak.crypto_functions import convert_cert
+from pytak.constants import TAK_ENROLLMENT_PORT
 
 
 # A failed best-effort legacy migration should not repeat enrollment credentials
 # on every reconnect in this process. A changed server fingerprint still fails
 # closed after a failed attempt rather than reusing a stale certificate.
-_failed_legacy_migrations = set()
+_failed_legacy_migrations: Set[Tuple[str, Optional[str]]] = set()
 
 
 def parse_tak_url(tak_url: str) -> dict:
@@ -133,18 +135,43 @@ def parse_tak_url(tak_url: str) -> dict:
 
 
 def _cert_cache_paths(hostname: str, port: int, username: str) -> Tuple[str, str]:
-    """Return (p12_path, pass_path) for the on-disk cert cache.
-
-    The cache key incorporates *hostname*, *port*, and *username* so that
-    connections to the same host on different ports, or to a rebuilt server
-    instance where the CA may have changed, are not confused with one another.
-    The SHA-256 prefix is 32 hex characters (128 bits) to reduce accidental
-    collision probability.
-    """
+    """Key by enrollment identity, independent of the requested transport port."""
     cache_dir = Path.home() / ".pytak" / "certs"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha256(f"{hostname}:{port}:{username}".encode()).hexdigest()[:32]
+    cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    host = hostname.strip("[]")
+    try:
+        host = str(ipaddress.ip_address(host))
+    except ValueError:
+        host = host.lower()
+    # Preserve username case and field boundaries (including IPv6 and colons).
+    identity = json.dumps([host, username], separators=(",", ":"))
+    key = hashlib.sha256(identity.encode()).hexdigest()[:32]
     return str(cache_dir / f"{key}.p12"), str(cache_dir / f"{key}.pass")
+
+
+def _previous_cache_paths(
+    hostname: str, port: int, username: str
+) -> Iterator[Tuple[str, str]]:
+    """Look up the requested and common v7.3.13 keys, then the older short key."""
+    cache_dir = Path.home() / ".pytak" / "certs"
+    for old_port in dict.fromkeys(
+        (port, pytak.DEFAULT_TAK_STREAMING_PORT, pytak.DEFAULT_MARTI_PORT)
+    ):
+        old = f"{hostname}:{old_port}:{username}"
+        key = hashlib.sha256(old.encode()).hexdigest()[:32]
+        yield str(cache_dir / f"{key}.p12"), str(cache_dir / f"{key}.pass")
+    yield _legacy_cert_cache_paths(hostname, username)
+
+
+def _remove_cache_entry(cert_path: str) -> None:
+    """Remove a rejected cached enrollment and both of its sidecars."""
+    if not _is_cached_enrollment_p12(cert_path):
+        return
+    for suffix in (".p12", ".pass", ".server"):
+        try:
+            Path(cert_path).with_suffix(suffix).unlink()
+        except OSError:
+            pass
 
 
 def _is_cached_enrollment_p12(cert_path: str) -> bool:
@@ -219,8 +246,8 @@ def _cached_cert_valid(
         with open(p12_path, "rb") as f:
             data = f.read()
         pw = passphrase.encode("utf-8") if passphrase else None
-        _, cert, _ = pkcs12.load_key_and_certificates(data, pw)
-        if cert is None:
+        key, cert, _ = pkcs12.load_key_and_certificates(data, pw)
+        if key is None or cert is None:
             return False
         now = datetime.now(timezone.utc)
         try:
@@ -258,7 +285,9 @@ async def _server_cert_fingerprint_async(hostname: str, port: int) -> Optional[s
     except Exception as exc:
         logging.debug(
             "Could not read TAK server certificate fingerprint for %s:%s: %s",
-            hostname, port, exc,
+            hostname,
+            port,
+            exc,
         )
         return None
 
@@ -297,42 +326,39 @@ async def resolve_tak_url(tak_url: str) -> dict:
     new_server_fp_path = _cert_cache_server_fingerprint_path(new_p12_path)
     logging.debug(
         "TAK cert cache path (new key): %s (host=%s port=%s user=%s)",
-        new_p12_path, hostname, port, username,
+        new_p12_path,
+        hostname,
+        port,
+        username,
     )
 
-    # Resolve which cache entry to read: prefer new-format; fall back to legacy
-    # when upgrading from pre-7.3.13 so we do not force unnecessary re-enrollment.
     p12_path, pass_path = new_p12_path, new_pass_path
-    server_fp_path = new_server_fp_path
     legacy_cache_selected = False
     if not os.path.exists(new_p12_path):
-        legacy_p12, legacy_pass = _legacy_cert_cache_paths(hostname, username)
-        if os.path.exists(legacy_p12):
-            logging.info(
-                "TAK cert cache: new key miss - falling back to legacy cache "
-                "path for %s@%s (legacy: %s)",
-                username, hostname, legacy_p12,
-            )
-            p12_path, pass_path = legacy_p12, legacy_pass
-            server_fp_path = _cert_cache_server_fingerprint_path(legacy_p12)
-            legacy_cache_selected = True
+        for old_p12, old_pass in _previous_cache_paths(hostname, port, username):
+            if os.path.exists(old_p12):
+                p12_path, pass_path = old_p12, old_pass
+                legacy_cache_selected = True
+                break
+    server_fp_path = _cert_cache_server_fingerprint_path(p12_path)
 
     passphrase: str = ""
-    if os.path.exists(pass_path):
+    if (
+        os.path.isfile(p12_path)
+        and not os.path.islink(pass_path)
+        and os.path.isfile(pass_path)
+    ):
         with open(pass_path) as f:
             passphrase = f.read().strip()
 
-    fingerprint_port = (
-        port
-        if explicit_port
-        else pytak.DEFAULT_MARTI_PORT
-    )
+    # Streaming and WebSocket listeners can have different leaf certificates.
+    # Always compare the endpoint that actually issues the shared credential.
     current_server_fp = await _server_cert_fingerprint_async(
-        hostname.strip("[]"), fingerprint_port
+        hostname.strip("[]"), TAK_ENROLLMENT_PORT
     )
 
     cached_server_fp = ""
-    if os.path.exists(server_fp_path):
+    if os.path.isfile(server_fp_path) and not os.path.islink(server_fp_path):
         with open(server_fp_path) as f:
             cached_server_fp = f.read().strip()
 
@@ -345,10 +371,15 @@ async def resolve_tak_url(tak_url: str) -> dict:
     if server_cert_changed:
         logging.info(
             "TAK cert cache stale: server certificate changed for %s:%s",
-            hostname, fingerprint_port,
+            hostname,
+            TAK_ENROLLMENT_PORT,
         )
 
-    cache_valid = bool(passphrase) and _cached_cert_valid(p12_path, passphrase)
+    cache_valid = (
+        bool(passphrase)
+        and not os.path.islink(p12_path)
+        and _cached_cert_valid(p12_path, passphrase)
+    )
     # A sidecar on a legacy entry can have been backfilled before client auth,
     # so even a matching fingerprint does not establish its provenance.
     migration_key = (new_p12_path, current_server_fp)
@@ -362,77 +393,87 @@ async def resolve_tak_url(tak_url: str) -> dict:
         legacy_cache_selected
         and bool(current_server_fp)
         and cache_valid
+        and (
+            not cached_server_fp
+            or server_cert_changed
+            or p12_path == _legacy_cert_cache_paths(hostname, username)[0]
+        )
         and migration_key not in _failed_legacy_migrations
     )
 
-    if cache_valid and not server_cert_changed and not migrate_legacy:
+    # A missing fingerprint cannot be filled in by an unauthenticated probe:
+    # only a successful enrollment associates this identity with this server.
+    missing_fp = (
+        not legacy_cache_selected and current_server_fp and not cached_server_fp
+    )
+    if (
+        cache_valid
+        and not server_cert_changed
+        and not migrate_legacy
+        and not missing_fp
+    ):
         logging.info(
             "TAK cert cache hit: using cached certificate for %s@%s:%s",
-            username, hostname, port,
+            username,
+            hostname,
+            port,
         )
     else:
         logging.info(
             "TAK cert cache miss: enrolling new certificate for %s@%s:%s",
-            username, hostname, port,
+            username,
+            hostname,
+            port,
         )
         from pytak.crypto_classes import CertificateEnrollment
 
         new_passphrase = secrets.token_urlsafe(
             pytak.DEFAULT_TLS_ENROLLMENT_CERT_PASSPHRASE_LENGTH
         )
-        # A migration must not leave a partial new-key cert that masks the
-        # working legacy entry on the next run. Enroll into a private temp file.
-        temporary_p12 = None
+        # Stage every enrollment. The enrollment API can return without writing
+        # a file on failure; an existing p12 is not proof of a successful refresh.
+        with tempfile.NamedTemporaryFile(
+            prefix=".pytak-migrate-",
+            suffix=".tmp",
+            dir=Path(new_p12_path).parent,
+            delete=False,
+        ) as temporary:
+            temporary_p12 = temporary.name
         try:
-            if migrate_legacy:
-                with tempfile.NamedTemporaryFile(
-                    prefix=".pytak-migrate-", suffix=".tmp",
-                    dir=Path(new_p12_path).parent, delete=False,
-                ) as temporary:
-                    temporary_p12 = temporary.name
             enrollment = CertificateEnrollment()
-            # Enrollment always writes to the new-format path (or its staging file).
             await enrollment.begin_enrollment(
                 domain=url_host,
                 username=username,
                 password=token,
-                output_path=temporary_p12 or new_p12_path,
+                output_path=temporary_p12,
                 passphrase=new_passphrase,
                 trust_all=True,
             )
-            enrolled_p12 = temporary_p12 or new_p12_path
-            if not os.path.exists(enrolled_p12) or (
-                migrate_legacy and (
-                    os.path.getsize(enrolled_p12) == 0
-                    or not _cached_cert_valid(enrolled_p12, new_passphrase)
-                )
+            if not os.path.getsize(temporary_p12) or not _cached_cert_valid(
+                temporary_p12, new_passphrase, buffer_days=0
             ):
                 raise RuntimeError(
                     f"TAK certificate enrollment failed for {username}@{hostname}"
                 )
-            if migrate_legacy:
-                # Private metadata first; the p12 is the commit point, so the
-                # legacy entry stays selected until it is published.
-                os.chmod(temporary_p12, 0o600)
-                _write_private_passphrase(new_pass_path, new_passphrase)
-                _write_private_passphrase(new_server_fp_path, current_server_fp)
-                os.replace(temporary_p12, new_p12_path)
-                temporary_p12 = None
-                if not _cached_cert_valid(new_p12_path, new_passphrase):
-                    raise RuntimeError("TAK migrated certificate failed readback")
-                _failed_legacy_migrations.discard(migration_key)
-            else:
-                _write_private_passphrase(new_pass_path, new_passphrase)
-                os.chmod(new_p12_path, 0o600)
+            os.chmod(temporary_p12, 0o600)
+            _write_private_passphrase(new_pass_path, new_passphrase)
+            try:
                 if current_server_fp:
-                    with open(new_server_fp_path, "w") as f:
-                        f.write(current_server_fp)
-                    os.chmod(new_server_fp_path, 0o600)
+                    _write_private_passphrase(new_server_fp_path, current_server_fp)
+                elif os.path.lexists(new_server_fp_path):
+                    os.unlink(new_server_fp_path)
+                os.replace(temporary_p12, new_p12_path)
+            except OSError:
+                # Do not leave a working old identity paired with new metadata.
+                if not legacy_cache_selected and cache_valid:
+                    _write_private_passphrase(new_pass_path, passphrase)
+                    _write_private_passphrase(new_server_fp_path, cached_server_fp)
+                raise
+            _failed_legacy_migrations.discard(migration_key)
             logging.info("TAK client certificate cached at %s", new_p12_path)
             # Return dict will use new-format paths.
             passphrase = new_passphrase
             p12_path = new_p12_path
-            server_fp_path = new_server_fp_path
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -447,24 +488,15 @@ async def resolve_tak_url(tak_url: str) -> dict:
             logging.warning(
                 "TAK legacy cert migration failed for %s@%s (%s); "
                 "keeping legacy cache and suppressing retries until restart",
-                username, hostname, type(exc).__name__,
+                username,
+                hostname,
+                type(exc).__name__,
             )
         finally:
-            if temporary_p12:
-                try:
-                    os.unlink(temporary_p12)
-                except FileNotFoundError:
-                    pass
-
-    if (
-        not legacy_cache_selected
-        and current_server_fp
-        and not cached_server_fp
-        and os.path.exists(p12_path)
-    ):
-        with open(server_fp_path, "w") as f:
-            f.write(current_server_fp)
-        os.chmod(server_fp_path, 0o600)
+            try:
+                os.unlink(temporary_p12)
+            except FileNotFoundError:
+                pass
 
     if explicit_port and port == pytak.DEFAULT_TAK_STREAMING_PORT:
         cot_url = f"tls://{url_host}:{port}"
@@ -579,6 +611,7 @@ async def ws_factory(
             # No client cert — connect with server-cert verification disabled
             # (TAK servers routinely use self-signed certs)
             import ssl as _ssl
+
             ssl_ctx = _ssl.create_default_context()
             ssl_ctx.check_hostname = False
             ssl_ctx.verify_mode = _ssl.CERT_NONE
@@ -596,15 +629,11 @@ async def ws_factory(
             # untouched.
             cert_path = config.get("PYTAK_TLS_CLIENT_CERT", "")
             if _is_cached_enrollment_p12(cert_path):
-                for p in (cert_path, str(Path(cert_path).with_suffix(".pass"))):
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
+                _remove_cache_entry(cert_path)
                 raise PermissionError(
-                    f"WebSocket connection rejected (403): server does not trust "
-                    f"the cached certificate. The stale cert has been deleted. "
-                    f"Re-run pytak with the same tak:// URL to re-enroll."
+                    "WebSocket connection rejected (403): server does not trust "
+                    "the cached certificate. The stale cert has been deleted. "
+                    "Re-run pytak with the same tak:// URL to re-enroll."
                 ) from exc
         raise
     except Exception:
@@ -776,13 +805,15 @@ async def protocol_factory(  # NOQA pylint: disable=too-many-locals,too-many-bra
         path = cot_url.netloc + cot_url.path
         file_path = Path(path)
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        writer = open(file_path, 'wb+')
+        writer = open(file_path, "wb+")
 
     # TAK onboarding URL — enroll, cache cert, then connect as TLS
     elif base_scheme == "tak":
         tak_config = await resolve_tak_url(config.get("COT_URL", ""))
         config.update(tak_config)
-        reader, writer = await create_tls_client(config, urlparse(tak_config["COT_URL"]))
+        reader, writer = await create_tls_client(
+            config, urlparse(tak_config["COT_URL"])
+        )
 
     # Default
     if not reader and not writer:
@@ -889,9 +920,7 @@ async def create_udp_client(
                     allow_broadcast=is_broadcast,
                 )
                 if is_broadcast:
-                    client.socket.setsockopt(
-                        socket.SOL_SOCKET, socket.SO_BROADCAST, 1
-                    )
+                    client.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                 if is_multicast:
                     client.socket.setsockopt(
                         socket.IPPROTO_IP,
@@ -1065,16 +1094,12 @@ async def create_tls_client(
     host, port = pytak.parse_url(cot_url)
     tls_config: SectionProxy = get_tls_config(config)
 
-    if tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_USERNAME") and tls_config.get(
-        "PYTAK_TLS_CERT_ENROLLMENT_PASSWORD"
-    ):
+    cert_enrollment_username = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_USERNAME")
+    cert_enrollment_password = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_PASSWORD")
+    if cert_enrollment_username and cert_enrollment_password:
         from pytak.crypto_classes import CertificateEnrollment
 
         enrollment = CertificateEnrollment()
-
-        cert_enrollment_username = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_USERNAME")
-        cert_enrollment_password = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_PASSWORD")
-        cert_enrollment_url = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_URL", host)
 
         cert_enrollment_passphrase = tls_config.get(
             "PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"
@@ -1111,7 +1136,10 @@ async def create_tls_client(
 
     try:
         reader, writer = await asyncio.open_connection(
-            host.strip("[]"), port, ssl=ssl_ctx, server_hostname=expected_server_hostname
+            host.strip("[]"),
+            port,
+            ssl=ssl_ctx,
+            server_hostname=expected_server_hostname,
         )
     except ssl.SSLCertVerificationError as exc:
         raise SyntaxError(
@@ -1173,7 +1201,7 @@ def get_ssl_ctx(tls_config: SectionProxy) -> ssl.SSLContext:
     # RAM-backed tmpfs during a long TAK Server outage.
     temporary_cert_paths = []
     if client_cert.endswith(".p12"):
-        cert_paths = convert_cert(client_cert, client_password)
+        cert_paths = convert_cert(client_cert, client_password or "")
         temporary_cert_paths = [path for path in cert_paths.values() if path]
         client_cert = cert_paths["cert_pem_path"]
         client_key = cert_paths["pk_pem_path"]
@@ -1337,9 +1365,7 @@ def _reconnect_number(config: SectionProxy, key: str, default: str) -> float:
 
 def _reconnect_jitter(config: SectionProxy) -> float:
     """Read a reconnect jitter fraction in the half-open range [0, 1)."""
-    value = float(
-        config.get("PYTAK_RECONNECT_JITTER", pytak.DEFAULT_RECONNECT_JITTER)
-    )
+    value = float(config.get("PYTAK_RECONNECT_JITTER", pytak.DEFAULT_RECONNECT_JITTER))
     if value < 0 or value >= 1:
         raise ValueError("PYTAK_RECONNECT_JITTER must be >= 0 and < 1")
     return value
@@ -1363,9 +1389,7 @@ async def supervise_with_reconnect(
     initial = _reconnect_number(
         config, "PYTAK_RECONNECT_INITIAL", pytak.DEFAULT_RECONNECT_INITIAL
     )
-    maximum = _reconnect_number(
-        config, "PYTAK_RECONNECT_MAX", pytak.DEFAULT_BACKOFF
-    )
+    maximum = _reconnect_number(config, "PYTAK_RECONNECT_MAX", pytak.DEFAULT_BACKOFF)
     factor = _reconnect_number(
         config, "PYTAK_RECONNECT_FACTOR", pytak.DEFAULT_RECONNECT_FACTOR
     )
@@ -1395,9 +1419,7 @@ async def supervise_with_reconnect(
                 delay = initial
             sleep_for = delay
             if jitter:
-                sleep_for = min(
-                    maximum, delay * random.uniform(1 - jitter, 1 + jitter)
-                )
+                sleep_for = min(maximum, delay * random.uniform(1 - jitter, 1 + jitter))
             logging.warning(
                 "TAK transport unavailable (%s: %s); retrying in %.1fs",
                 type(exc).__name__,
@@ -1437,15 +1459,18 @@ def read_pref_package(pref_package: str) -> dict:
     pref_file: str = find_file(dp_path, "*.pref")
     prefs: dict = load_preferences(pref_file, dp_path)
 
-    connect_string: str = prefs.get("connect_string", "")
-    assert connect_string
+    connect_string = prefs.get("connect_string")
+    if not connect_string:
+        raise ValueError("Missing connectString0 in preferences")
     pref_config["COT_URL"] = connectString2url(connect_string)
 
-    cert_location: str = prefs.get("certificate_location", "")
-    assert os.path.exists(cert_location)
+    cert_location = prefs.get("certificate_location")
+    if not cert_location or not os.path.isfile(cert_location):
+        raise ValueError("Missing certificateLocation in preferences")
 
-    client_password: str = prefs.get("client_password", "")
-    assert client_password
+    client_password = prefs.get("client_password")
+    if not client_password:
+        raise ValueError("Missing clientPassword in preferences")
 
     import pytak.crypto_functions
 
@@ -1491,7 +1516,7 @@ def cli(app_name: str) -> None:
     cli_args = {k: v for k, v in vars(namespace).items() if v is not None}
 
     # Read config:
-    env_vars = os.environ
+    env_vars = dict(os.environ)
 
     # Remove env vars that contain '%', which ConfigParser or pprint barf on:
     env_vars = {key: val for key, val in env_vars.items() if "%" not in val}
@@ -1522,7 +1547,7 @@ def cli(app_name: str) -> None:
     config: SectionProxy = orig_config[app_name]
     full_config: ConfigParser = orig_config
 
-    pref_package: str = config.get("PREF_PACKAGE", cli_args.get("PREF_PACKAGE"))
+    pref_package = config.get("PREF_PACKAGE", cli_args.get("PREF_PACKAGE"))
     if pref_package and os.path.exists(pref_package):
         pref_config = read_pref_package(pref_package)
         config.update(pref_config)

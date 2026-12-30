@@ -109,7 +109,7 @@ from .functions import (  # NOQA
     gen_cot_xml,
     cot2xml,
     enroll_tak,
-    decode_response
+    decode_response,
 )
 
 from .client_functions import (  # NOQA

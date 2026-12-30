@@ -10,19 +10,22 @@
 """Tests for WSTXWorker, WSRXWorker, and ws_factory."""
 
 import asyncio
-import enum
 from unittest import mock
 
 try:
     from unittest.mock import AsyncMock
 except ImportError:
+
     class AsyncMock(mock.MagicMock):
         def __call__(self, *args, **kwargs):
             super().__call__(*args, **kwargs)
             ret = self.return_value
+
             async def _coro():
                 return ret
+
             return _coro()
+
 
 import pytest
 
@@ -47,7 +50,6 @@ SAMPLE_PROTO_BYTES = b"\xbf\x01\x00"  # minimal fake proto frame
 # ---------------------------------------------------------------------------
 # WSTXWorker
 # ---------------------------------------------------------------------------
-
 
 
 @contextlib.contextmanager
@@ -213,8 +215,9 @@ async def test_ws_rx_worker_enqueues_decoded_cot():
     mock_takproto.parse_proto.return_value = fake_cot
 
     worker = WSRXWorker(queue, {}, mock_ws)
-    with mock.patch("pytak.classes._aiohttp", mock_aiohttp), \
-         mock.patch("pytak.classes.takproto", mock_takproto):
+    with mock.patch("pytak.classes._aiohttp", mock_aiohttp), mock.patch(
+        "pytak.classes.takproto", mock_takproto
+    ):
         await worker.run_once()
 
     assert queue.qsize() == 1
@@ -238,8 +241,9 @@ async def test_ws_rx_worker_skips_failed_proto_decode():
     mock_takproto.parse_proto.return_value = -1
 
     worker = WSRXWorker(queue, {}, mock_ws)
-    with mock.patch("pytak.classes._aiohttp", mock_aiohttp), \
-         mock.patch("pytak.classes.takproto", mock_takproto):
+    with mock.patch("pytak.classes._aiohttp", mock_aiohttp), mock.patch(
+        "pytak.classes.takproto", mock_takproto
+    ):
         await worker.run_once()
 
     assert queue.qsize() == 0
@@ -295,8 +299,9 @@ async def test_ws_rx_worker_enqueues_raw_bytes_without_takproto():
     mock_aiohttp.WSMsgType.ERROR = "ERROR"
 
     worker = WSRXWorker(queue, {}, mock_ws)
-    with mock.patch("pytak.classes._aiohttp", mock_aiohttp), \
-         mock.patch("pytak.classes.takproto", None):
+    with mock.patch("pytak.classes._aiohttp", mock_aiohttp), mock.patch(
+        "pytak.classes.takproto", None
+    ):
         await worker.run_once()
 
     assert queue.qsize() == 1
@@ -321,7 +326,9 @@ async def test_make_workers_ws_scheme():
     mock_tx = mock.MagicMock(spec=WSTXWorker)
     mock_rx = mock.MagicMock(spec=WSRXWorker)
 
-    with mock.patch("pytak.ws_factory", new=AsyncMock(return_value=(mock_tx, mock_rx))) as mock_factory:
+    with mock.patch(
+        "pytak.ws_factory", new=AsyncMock(return_value=(mock_tx, mock_rx))
+    ) as mock_factory:
         tx_q, rx_q = asyncio.Queue(), asyncio.Queue()
         write_worker, read_worker = await _make_workers(tx_q, rx_q, cfg)
         mock_factory.assert_called_once_with(tx_q, rx_q, cfg)
@@ -342,7 +349,9 @@ async def test_make_workers_wss_scheme():
     mock_tx = mock.MagicMock(spec=WSTXWorker)
     mock_rx = mock.MagicMock(spec=WSRXWorker)
 
-    with mock.patch("pytak.ws_factory", new=AsyncMock(return_value=(mock_tx, mock_rx))) as mock_factory:
+    with mock.patch(
+        "pytak.ws_factory", new=AsyncMock(return_value=(mock_tx, mock_rx))
+    ) as mock_factory:
         tx_q, rx_q = asyncio.Queue(), asyncio.Queue()
         write_worker, read_worker = await _make_workers(tx_q, rx_q, cfg)
         mock_factory.assert_called_once_with(tx_q, rx_q, cfg)
@@ -369,7 +378,9 @@ async def _run_ws_factory_with_403(cfg):
     exc = aiohttp.WSServerHandshakeError(
         mock.MagicMock(), (), status=403, message="Forbidden"
     )
-    with mock.patch("pytak.client_functions.get_ssl_ctx", return_value=mock.MagicMock()):
+    with mock.patch(
+        "pytak.client_functions.get_ssl_ctx", return_value=mock.MagicMock()
+    ):
         with mock.patch(
             "aiohttp.ClientSession.ws_connect", new=AsyncMock(side_effect=exc)
         ):

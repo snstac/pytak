@@ -12,7 +12,6 @@
 import asyncio
 import os
 import stat
-import tempfile
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest import mock
@@ -25,9 +24,12 @@ except ImportError:
         def __call__(self, *args, **kwargs):
             super().__call__(*args, **kwargs)
             ret = self.return_value
+
             async def _coro():
                 return ret
+
             return _coro()
+
 
 import pytest
 
@@ -115,12 +117,12 @@ def test_parse_tak_url_url_encoded_values():
 # ---------------------------------------------------------------------------
 
 
-def test_cert_cache_paths_includes_port():
-    """New key format should differ when port differs (same host+user)."""
+def test_cert_cache_paths_share_enrollment_across_ports():
+    """The transport port does not change the enrollment identity."""
     p12_a, pass_a = _cert_cache_paths("tak.example.com", 8089, "alice")
     p12_b, pass_b = _cert_cache_paths("tak.example.com", 8443, "alice")
-    assert p12_a != p12_b
-    assert pass_a != pass_b
+    assert p12_a == p12_b
+    assert pass_a == pass_b
 
 
 def test_cert_cache_paths_includes_username():
@@ -204,9 +206,7 @@ def test_cached_cert_valid_with_real_cert(tmp_path):
         key=key,
         cert=cert,
         cas=None,
-        encryption_algorithm=serialization.BestAvailableEncryption(
-            passphrase.encode()
-        ),
+        encryption_algorithm=serialization.BestAvailableEncryption(passphrase.encode()),
     )
     p12_path = str(tmp_path / "cert.p12")
     with open(p12_path, "wb") as f:
@@ -244,9 +244,7 @@ def test_cached_cert_valid_expired(tmp_path):
         key=key,
         cert=cert,
         cas=None,
-        encryption_algorithm=serialization.BestAvailableEncryption(
-            passphrase.encode()
-        ),
+        encryption_algorithm=serialization.BestAvailableEncryption(passphrase.encode()),
     )
     p12_path = str(tmp_path / "cert.p12")
     with open(p12_path, "wb") as f:
@@ -271,14 +269,14 @@ async def test_resolve_tak_url_enrolls_when_no_cache(tmp_path):
     mock_p12 = tmp_path / "cert.p12"
 
     def fake_enroll(*a, **kw):
-        mock_p12.write_bytes(b"fakep12data")
+        Path(kw["output_path"]).write_bytes(b"fakep12data")
         return None
 
     with mock.patch(
         "pytak.client_functions._cert_cache_paths",
         return_value=(str(mock_p12), str(tmp_path / "cert.pass")),
     ), mock.patch(
-        "pytak.client_functions._cached_cert_valid", return_value=False
+        "pytak.client_functions._cached_cert_valid", return_value=True
     ), mock.patch(
         "pytak.crypto_classes.CertificateEnrollment.begin_enrollment",
         new=AsyncMock(side_effect=fake_enroll),
@@ -304,7 +302,7 @@ async def test_enrollment_passphrase_is_private_before_chmod(tmp_path, preexisti
         pass_path.chmod(0o644)
 
     async def fake_enroll(*args, **kwargs):
-        p12_path.write_bytes(b"fakep12data")
+        Path(kwargs["output_path"]).write_bytes(b"fakep12data")
 
     old_umask = os.umask(0o022)
     try:
@@ -314,7 +312,9 @@ async def test_enrollment_passphrase_is_private_before_chmod(tmp_path, preexisti
         ), mock.patch(
             "pytak.crypto_classes.CertificateEnrollment.begin_enrollment",
             new=fake_enroll,
-        ), mock.patch("os.chmod"):
+        ), mock.patch("os.chmod"), mock.patch(
+            "pytak.client_functions._cached_cert_valid", return_value=True
+        ):
             result = await resolve_tak_url(
                 "tak://com.atakmap.app/enroll?host=tak.example.com"
                 "&username=alice&token=fake"
@@ -322,9 +322,7 @@ async def test_enrollment_passphrase_is_private_before_chmod(tmp_path, preexisti
     finally:
         os.umask(old_umask)
 
-    assert pass_path.read_text() == result[
-        "PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"
-    ]
+    assert pass_path.read_text() == result["PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"]
     assert stat.S_IMODE(pass_path.stat().st_mode) == 0o600
     assert not list(tmp_path.glob(".pytak-pass-*"))
 
@@ -342,7 +340,7 @@ async def test_enrollment_passphrase_does_not_follow_symlink(tmp_path):
         pytest.skip("symlinks unavailable")
 
     async def fake_enroll(*args, **kwargs):
-        p12_path.write_bytes(b"fakep12data")
+        Path(kwargs["output_path"]).write_bytes(b"fakep12data")
 
     with mock.patch(
         "pytak.client_functions._cert_cache_paths",
@@ -350,7 +348,7 @@ async def test_enrollment_passphrase_does_not_follow_symlink(tmp_path):
     ), mock.patch(
         "pytak.crypto_classes.CertificateEnrollment.begin_enrollment",
         new=fake_enroll,
-    ):
+    ), mock.patch("pytak.client_functions._cached_cert_valid", return_value=True):
         result = await resolve_tak_url(
             "tak://com.atakmap.app/enroll?host=tak.example.com"
             "&username=alice&token=fake"
@@ -358,9 +356,7 @@ async def test_enrollment_passphrase_does_not_follow_symlink(tmp_path):
 
     assert outside.read_text() == "untouched"
     assert not pass_path.is_symlink()
-    assert pass_path.read_text() == result[
-        "PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"
-    ]
+    assert pass_path.read_text() == result["PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"]
     assert not list(tmp_path.glob(".pytak-pass-*"))
 
 
@@ -397,33 +393,41 @@ async def test_resolve_tak_url_uses_cached_cert(tmp_path):
         result = await resolve_tak_url(url)
         mock_enroll.assert_not_called()
 
-    assert result["COT_URL"] == f"wss://tak.example.com:{pytak.DEFAULT_MARTI_PORT}{pytak.DEFAULT_WS_PATH}"
+    assert (
+        result["COT_URL"]
+        == f"wss://tak.example.com:{pytak.DEFAULT_MARTI_PORT}{pytak.DEFAULT_WS_PATH}"
+    )
     assert result["PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"] == "stored_passphrase"
 
 
 @pytest.mark.asyncio
 async def test_resolve_tak_url_defaults_to_wss_8446_when_no_port(tmp_path):
     """resolve_tak_url should prefer the 8446 WebSocket/Marti listener by default."""
-    url = "tak://com.atakmap.app/enroll?host=tak.example.com&username=alice&token=secret"
+    url = (
+        "tak://com.atakmap.app/enroll?host=tak.example.com&username=alice&token=secret"
+    )
 
     mock_p12 = tmp_path / "cert.p12"
 
     def fake_enroll(*a, **kw):
-        mock_p12.write_bytes(b"fakep12data")
+        Path(kw["output_path"]).write_bytes(b"fakep12data")
         return None
 
     with mock.patch(
         "pytak.client_functions._cert_cache_paths",
         return_value=(str(mock_p12), str(tmp_path / "cert.pass")),
     ), mock.patch(
-        "pytak.client_functions._cached_cert_valid", return_value=False
+        "pytak.client_functions._cached_cert_valid", return_value=True
     ), mock.patch(
         "pytak.crypto_classes.CertificateEnrollment.begin_enrollment",
         new=AsyncMock(side_effect=fake_enroll),
     ):
         result = await resolve_tak_url(url)
 
-    assert result["COT_URL"] == f"wss://tak.example.com:{pytak.DEFAULT_MARTI_PORT}{pytak.DEFAULT_WS_PATH}"
+    assert (
+        result["COT_URL"]
+        == f"wss://tak.example.com:{pytak.DEFAULT_MARTI_PORT}{pytak.DEFAULT_WS_PATH}"
+    )
 
 
 @pytest.mark.asyncio
@@ -508,7 +512,8 @@ async def test_legacy_cache_migrates_with_readable_fingerprint(
         "pytak.client_functions._legacy_cert_cache_paths",
         return_value=(str(legacy_p12), str(legacy_pass)),
     ), mock.patch(
-        "pytak.client_functions._cached_cert_valid", return_value=True,
+        "pytak.client_functions._cached_cert_valid",
+        return_value=True,
     ), mock.patch(
         "pytak.client_functions._server_cert_fingerprint_async",
         new=AsyncMock(return_value="current-fingerprint"),
@@ -557,7 +562,7 @@ async def test_failed_legacy_migration_preserves_old_cache(tmp_path, failure):
         # The real enrollment class can swallow its own error and return.
         return None
 
-    def valid_cert(path, passphrase):
+    def valid_cert(path, passphrase, buffer_days=7):
         return str(path) == str(legacy_p12)
 
     with mock.patch(
@@ -567,7 +572,8 @@ async def test_failed_legacy_migration_preserves_old_cache(tmp_path, failure):
         "pytak.client_functions._legacy_cert_cache_paths",
         return_value=(str(legacy_p12), str(legacy_pass)),
     ), mock.patch(
-        "pytak.client_functions._cached_cert_valid", side_effect=valid_cert,
+        "pytak.client_functions._cached_cert_valid",
+        side_effect=valid_cert,
     ), mock.patch(
         "pytak.client_functions._server_cert_fingerprint_async",
         new=AsyncMock(return_value="current-fingerprint"),
@@ -615,7 +621,8 @@ async def test_legacy_fingerprint_mismatch_fails_closed(tmp_path, failure):
         "pytak.client_functions._legacy_cert_cache_paths",
         return_value=(str(legacy_p12), str(legacy_pass)),
     ), mock.patch(
-        "pytak.client_functions._cached_cert_valid", return_value=True,
+        "pytak.client_functions._cached_cert_valid",
+        return_value=True,
     ), mock.patch(
         "pytak.client_functions._server_cert_fingerprint_async",
         new=AsyncMock(return_value="new-fingerprint"),
@@ -658,7 +665,7 @@ async def test_failed_legacy_migration_commit_keeps_legacy_selected(tmp_path):
     def fake_enroll(*args, **kwargs):
         Path(kwargs["output_path"]).write_bytes(b"new-cert")
 
-    def valid_cert(path, passphrase):
+    def valid_cert(path, passphrase, buffer_days=7):
         return str(path) in {str(legacy_p12), str(new_p12)} or (
             str(path).endswith(".tmp") and passphrase != "old-pass"
         )
@@ -670,7 +677,8 @@ async def test_failed_legacy_migration_commit_keeps_legacy_selected(tmp_path):
         "pytak.client_functions._legacy_cert_cache_paths",
         return_value=(str(legacy_p12), str(legacy_pass)),
     ), mock.patch(
-        "pytak.client_functions._cached_cert_valid", side_effect=valid_cert,
+        "pytak.client_functions._cached_cert_valid",
+        side_effect=valid_cert,
     ), mock.patch(
         "pytak.client_functions._server_cert_fingerprint_async",
         new=AsyncMock(return_value="current-fingerprint"),
@@ -711,7 +719,8 @@ async def test_cancelled_legacy_migration_propagates(tmp_path):
         "pytak.client_functions._legacy_cert_cache_paths",
         return_value=(str(legacy_p12), str(legacy_pass)),
     ), mock.patch(
-        "pytak.client_functions._cached_cert_valid", return_value=True,
+        "pytak.client_functions._cached_cert_valid",
+        return_value=True,
     ), mock.patch(
         "pytak.client_functions._server_cert_fingerprint_async",
         new=AsyncMock(return_value="current-fingerprint"),
@@ -739,7 +748,7 @@ async def test_resolve_tak_url_no_legacy_fallback_when_not_present(tmp_path):
     legacy_pass = str(tmp_path / "legacy.pass")
 
     def fake_enroll(*a, **kw):
-        Path(new_p12).write_bytes(b"freshcertdata")
+        Path(kw["output_path"]).write_bytes(b"freshcertdata")
         return None
 
     with mock.patch(
@@ -749,7 +758,7 @@ async def test_resolve_tak_url_no_legacy_fallback_when_not_present(tmp_path):
         "pytak.client_functions._legacy_cert_cache_paths",
         return_value=(legacy_p12, legacy_pass),
     ), mock.patch(
-        "pytak.client_functions._cached_cert_valid", return_value=False
+        "pytak.client_functions._cached_cert_valid", return_value=True
     ), mock.patch(
         "pytak.crypto_classes.CertificateEnrollment.begin_enrollment",
         new=AsyncMock(side_effect=fake_enroll),
@@ -773,7 +782,7 @@ async def test_resolve_tak_url_reenrolls_when_server_fingerprint_changes(tmp_pat
     server_fp.write_text("old-server-fingerprint")
 
     def fake_enroll(*a, **kw):
-        new_p12.write_bytes(b"freshcertdata")
+        Path(kw["output_path"]).write_bytes(b"freshcertdata")
         return None
 
     with mock.patch(

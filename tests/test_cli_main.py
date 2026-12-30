@@ -30,6 +30,7 @@ except ImportError:
 
             return _coro()
 
+
 import pytest
 
 from pytak.cli_main import (
@@ -197,12 +198,10 @@ def test_get_tx_source_modes():
     """TX source selector should pick stdin/file/none based on inputs."""
     assert _get_tx_source(Namespace(rx_only=False, tx_file=None), False) == "stdin"
     assert (
-        _get_tx_source(Namespace(rx_only=False, tx_file="events.xml"), True)
-        == "file"
+        _get_tx_source(Namespace(rx_only=False, tx_file="events.xml"), True) == "file"
     )
     assert (
-        _get_tx_source(Namespace(rx_only=True, tx_file="events.xml"), False)
-        == "none"
+        _get_tx_source(Namespace(rx_only=True, tx_file="events.xml"), False) == "none"
     )
 
 
@@ -234,9 +233,7 @@ async def test_resolve_tak_url_sets_tls_url():
     }
 
     cfg = {}
-    with mock.patch(
-        "pytak.resolve_tak_url", new=AsyncMock(return_value=fake_resolved)
-    ):
+    with mock.patch("pytak.resolve_tak_url", new=AsyncMock(return_value=fake_resolved)):
         await _resolve_tak_url(tak_url, cfg)
 
     assert cfg["COT_URL"] == "tls://takserver.example.com:8089"
@@ -247,8 +244,7 @@ async def test_resolve_tak_url_sets_tls_url():
 async def test_resolve_tak_url_exits_on_import_error(capsys):
     """_resolve_tak_url should exit with message if aiohttp is missing."""
     tak_url = (
-        "tak://com.atakmap.app/enroll?host=takserver.example.com&"
-        "username=u&token=t"
+        "tak://com.atakmap.app/enroll?host=takserver.example.com&username=u&token=t"
     )
 
     with mock.patch(
@@ -275,7 +271,9 @@ def test_tak_connection_candidates_order_and_uniqueness():
 
     assert candidates[0] == "wss://takserver.example.com:8443/takproto/1"
     assert "marti://takserver.example.com:8443" in candidates
-    assert candidates.index("wss://takserver.example.com:8443/takproto/1") < candidates.index("marti://takserver.example.com:8443")
+    assert candidates.index(
+        "wss://takserver.example.com:8443/takproto/1"
+    ) < candidates.index("marti://takserver.example.com:8443")
     assert len(candidates) == len(set(candidates))
 
 
@@ -292,7 +290,9 @@ def test_tak_connection_candidates_keep_explicit_8443():
 
     assert candidates[0] == "wss://takserver.example.com:8443/takproto/1"
     assert "marti://takserver.example.com:8443" in candidates
-    assert candidates.index("wss://takserver.example.com:8443/takproto/1") < candidates.index("marti://takserver.example.com:8443")
+    assert candidates.index(
+        "wss://takserver.example.com:8443/takproto/1"
+    ) < candidates.index("marti://takserver.example.com:8443")
 
 
 def test_is_ssl_transport_error_detects_nested_causes():
@@ -326,7 +326,7 @@ def test_clear_tak_cert_cache_removes_cached_files(tmp_path):
     p12.write_text("x")
     pwd.write_text("y")
 
-    with mock.patch("pytak.cli_main.Path.home", return_value=Path(tmp_path)):
+    with mock.patch("pathlib.Path.home", return_value=Path(tmp_path)):
         _clear_tak_cert_cache(tak_url)
 
     assert not p12.exists()
@@ -341,30 +341,14 @@ def test_clear_tak_cert_cache_removes_cached_files(tmp_path):
 def test_cli_workers_exported():
     """StdinWorker and StdoutWorker should be importable from pytak."""
     import pytak
+
     assert hasattr(pytak, "StdinWorker")
     assert hasattr(pytak, "StdoutWorker")
 
 
 def test_main_dispatches_dp_subcommand():
     """main() should route 'pytak dp ...' to dp_main."""
-    tak_url = (
-        "tak://com.atakmap.app/enroll?host=tak.example.com&"
-        "username=u&token=t"
-    )
-    fake_result = {
-        "package_folder": "/tmp/pkg",
-        "data_package_zip": "/tmp/pkg/u-atak-connection.zip",
-        "data_package_itak_zip": "/tmp/pkg/u-itak-connection.zip",
-        "streaming_connect_string": "tak.example.com:8089:ssl",
-        "pkcs12_password": "secret",
-        "enrollment": {
-            "pkcs12_path": "/tmp/pkg/certs/u.p12",
-            "certificate_path": "/tmp/pkg/certs/u.pem",
-            "private_key_path": "/tmp/pkg/certs/u-key.pem",
-            "ca_bundle_path": "/tmp/pkg/certs/u-ca.pem",
-            "pkcs12_truststore_path": "/tmp/pkg/certs/u-trust.p12",
-        },
-    }
+    tak_url = "tak://com.atakmap.app/enroll?host=tak.example.com&username=u&token=t"
     with mock.patch("pytak.cli_main.dp_main") as dp_mock:
         with mock.patch("sys.argv", ["pytak", "dp", tak_url]):
             from pytak.cli_main import main

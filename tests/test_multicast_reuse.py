@@ -25,12 +25,14 @@ from unittest import mock
 from urllib.parse import urlparse
 
 import pytak
+import pytest
 
 
 GROUP = "239.2.3.77"
 PORT = 26969
 
 
+@pytest.mark.usefixtures("udp_sockets")
 class MulticastReuseTestCase(unittest.TestCase):
     def test_destructor_tolerates_closed_event_loop(self):
         """Best-effort cleanup must not raise after asyncio.run() teardown."""
@@ -53,7 +55,9 @@ class MulticastReuseTestCase(unittest.TestCase):
             second = (None, None)
             try:
                 # This is the call that used to raise OSError(98).
-                second = await pytak.create_udp_client(urlparse(f"udp+ro://{GROUP}:{PORT}"))
+                second = await pytak.create_udp_client(
+                    urlparse(f"udp+ro://{GROUP}:{PORT}")
+                )
                 for _r, _w in (second,):
                     pass
                 self.assertIsNotNone(second)
@@ -76,7 +80,7 @@ class MulticastReuseTestCase(unittest.TestCase):
         against the bug. This test binds a plain socket FIRST and then asks pytak
         to bind the same port: only a correctly-ordered implementation succeeds.
         """
-        holder = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        holder = pytak.client_functions.socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)

@@ -18,13 +18,17 @@ from unittest import mock
 try:
     from unittest.mock import AsyncMock
 except ImportError:
+
     class AsyncMock(mock.MagicMock):
         def __call__(self, *args, **kwargs):
             super().__call__(*args, **kwargs)
             ret = self.return_value
+
             async def _coro():
                 return ret
+
             return _coro()
+
 
 import pytest
 
@@ -182,8 +186,9 @@ async def test_ws_rx_worker_drops_oldest_on_full_queue():
     mock_takproto.parse_proto.return_value = new_event
 
     worker = WSRXWorker(queue, {}, mock_ws)
-    with mock.patch("pytak.classes._aiohttp", mock_aiohttp), \
-         mock.patch("pytak.classes.takproto", mock_takproto):
+    with mock.patch("pytak.classes._aiohttp", mock_aiohttp), mock.patch(
+        "pytak.classes.takproto", mock_takproto
+    ):
         await worker.run_once()
 
     assert queue.full()
@@ -218,9 +223,7 @@ async def test_marti_rx_worker_drops_oldest_on_full_queue():
     queue = asyncio.Queue(maxsize=1)
 
     mock_session = mock.MagicMock()
-    mock_session.get = mock.MagicMock(
-        return_value=_AsyncCM(200, SAMPLE_SA_RESPONSE)
-    )
+    mock_session.get = mock.MagicMock(return_value=_AsyncCM(200, SAMPLE_SA_RESPONSE))
 
     worker = MartiRXWorker(queue, {}, mock_session, "https://tak.example.com:8443")
     await worker.run_once()

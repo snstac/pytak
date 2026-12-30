@@ -65,7 +65,7 @@ def test_frame_nested_self_closing_child_does_not_end_event():
 
 def test_frame_slash_gt_inside_attribute_value_is_not_end():
     """'/>' inside a quoted attribute must not close the start tag."""
-    event = b'<event uid="a/>b" type="x">' b"<detail/></event>"
+    event = b'<event uid="a/>b" type="x"><detail/></event>'
     events, remainder = _frame_cot_xml_events(event)
     assert events == [event]
     assert remainder == b""

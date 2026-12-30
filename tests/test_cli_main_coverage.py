@@ -47,7 +47,7 @@ from pytak.cli_main import (
 )
 
 TAK_URL = (
-    "tak://com.atakmap.app/enroll?host=takserver.example.com&" "username=user&token=tok"
+    "tak://com.atakmap.app/enroll?host=takserver.example.com&username=user&token=tok"
 )
 
 EVENT = b'<event uid="A"><point lat="1" lon="2"/></event>'
@@ -225,9 +225,9 @@ def test_tak_candidates_wss_explicit_non_default_port():
 
 
 def test_clear_tak_cert_cache_ignores_missing_and_oserror(tmp_path):
-    with mock.patch("pytak.cli_main.Path.home", return_value=tmp_path):
+    with mock.patch("pathlib.Path.home", return_value=tmp_path):
         cli_main._clear_tak_cert_cache(TAK_URL)  # files missing: no error
-    with mock.patch("pytak.cli_main.Path.home", return_value=tmp_path):
+    with mock.patch("pathlib.Path.home", return_value=tmp_path):
         with mock.patch("pathlib.Path.unlink", side_effect=PermissionError("ro")):
             cli_main._clear_tak_cert_cache(TAK_URL)  # OSError swallowed
 

@@ -36,7 +36,6 @@ Unix pipe interface to the TAK network:
 
 import argparse
 import asyncio
-import hashlib
 import logging
 import os
 import re
@@ -44,9 +43,15 @@ import stat
 import sys
 import xml.etree.ElementTree as ET
 from configparser import RawConfigParser
-from pathlib import Path
+from typing import Optional, Set
 
 import pytak
+from pytak._xml import parse_xml
+from pytak.client_functions import (
+    _cert_cache_paths,
+    _previous_cache_paths,
+    _remove_cache_entry,
+)
 
 try:
     from pytak.constants import DEFAULT_WS_PATH
@@ -69,7 +74,7 @@ _COT_START_TAG_RE = re.compile(rb"<event(?:[^>\"']|\"[^\"]*\"|'[^']*')*>")
 def _pretty_xml(data: bytes) -> bytes:
     """Return *data* pretty-printed as indented XML, or the original bytes on failure."""
     try:
-        root = ET.fromstring(data.decode("utf-8", errors="replace"))
+        root = parse_xml(data)
         # xml.etree.ElementTree.indent() is available in Python >=3.9.
         # Keep a local fallback for Python 3.7/3.8 test compatibility.
         if hasattr(ET, "indent"):
@@ -77,7 +82,7 @@ def _pretty_xml(data: bytes) -> bytes:
         else:
             _indent_xml(root, space="  ")
         return ET.tostring(root, encoding="unicode").encode("utf-8")
-    except ET.ParseError:
+    except (ET.ParseError, ValueError):
         return data
 
 
@@ -352,17 +357,12 @@ def _clear_tak_cert_cache(raw_url: str) -> None:
     hostname = params["hostname"]
     username = params["username"]
 
-    cache_dir = Path.home() / ".pytak" / "certs"
-    key = hashlib.sha256(f"{hostname}:{username}".encode()).hexdigest()[:16]
-    p12_path = cache_dir / f"{key}.p12"
-    pass_path = cache_dir / f"{key}.pass"
-    for path in (p12_path, pass_path):
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-        except OSError:
-            pass
+    identity = (hostname, params["port"], username)
+    for cert_path, _ in (
+        _cert_cache_paths(*identity),
+        *_previous_cache_paths(*identity),
+    ):
+        _remove_cache_entry(cert_path)
 
 
 def _tak_connection_candidates(raw_url: str, resolved_cot_url: str) -> list:
@@ -377,7 +377,9 @@ def _tak_connection_candidates(raw_url: str, resolved_cot_url: str) -> list:
     if resolved_cot_url.startswith("wss://"):
         candidates.append(f"marti://{hostname}:{port}")
         if explicit_port and port != pytak.DEFAULT_MARTI_PORT:
-            candidates.append(f"wss://{hostname}:{pytak.DEFAULT_MARTI_PORT}{DEFAULT_WS_PATH}")
+            candidates.append(
+                f"wss://{hostname}:{pytak.DEFAULT_MARTI_PORT}{DEFAULT_WS_PATH}"
+            )
             candidates.append(f"marti://{hostname}:{pytak.DEFAULT_MARTI_PORT}")
     elif resolved_cot_url.startswith("tls://"):
         # Keep a streaming fallback only when the tak:// URL explicitly names
@@ -417,7 +419,9 @@ async def _run(args) -> None:
     transport_candidates = [raw_url]
     if raw_url.lower().startswith("tak://"):
         await _resolve_tak_url(raw_url, cfg)
-        transport_candidates = _tak_connection_candidates(raw_url, cfg.get("COT_URL", ""))
+        transport_candidates = _tak_connection_candidates(
+            raw_url, cfg.get("COT_URL", "")
+        )
 
     tx_source = _get_tx_source(args, sys.stdin.isatty())
 
@@ -449,7 +453,7 @@ async def _run(args) -> None:
             try:
                 await clitool.setup()
 
-                tasks = set()
+                tasks: Set[pytak.QueueWorker] = set()
 
                 if tx_source == "stdin":
                     tasks.add(StdinWorker(clitool.tx_queue, config))
@@ -507,15 +511,14 @@ async def _run(args) -> None:
                 flush=True,
             )
             print(
-                "[pytak] Final failure: "
-                f"{type(last_exc).__name__}: {last_exc}",
+                f"[pytak] Final failure: {type(last_exc).__name__}: {last_exc}",
                 file=sys.stderr,
                 flush=True,
             )
         raise last_exc
 
 
-def dp_main(argv: list = None) -> None:
+def dp_main(argv: Optional[list] = None) -> None:
     """Enroll via ``tak://`` URL and write onboarding data packages."""
     parser = argparse.ArgumentParser(
         prog="pytak dp",
@@ -691,39 +694,49 @@ Examples
 
     parser.add_argument("url", help="TAK destination URL (see schemes above)")
     parser.add_argument(
-        "--rx-only", action="store_true",
+        "--rx-only",
+        action="store_true",
         help="Receive only — ignore stdin, only write to stdout",
     )
     parser.add_argument(
-        "--tx-only", action="store_true",
+        "--tx-only",
+        action="store_true",
         help="Send only — read from stdin, suppress stdout output",
     )
     parser.add_argument(
-        "--tx-file", metavar="PATH",
+        "--tx-file",
+        metavar="PATH",
         help="Send CoT from file (frames XML events on </event>)",
     )
     parser.add_argument(
-        "--tls-cert", metavar="PATH",
+        "--tls-cert",
+        metavar="PATH",
         help="TLS client certificate (.pem or .p12)",
     )
     parser.add_argument(
-        "--tls-key", metavar="PATH",
+        "--tls-key",
+        metavar="PATH",
         help="TLS client private key (.pem), if separate from --tls-cert",
     )
     parser.add_argument(
-        "--tls-ca", metavar="PATH",
+        "--tls-ca",
+        metavar="PATH",
         help="CA trust chain (.pem) for server certificate verification",
     )
     parser.add_argument(
-        "--tls-pass", metavar="PASSWORD",
+        "--tls-pass",
+        metavar="PASSWORD",
         help="Password for --tls-cert (.p12) or encrypted private key",
     )
     parser.add_argument(
-        "--no-verify", action="store_true",
+        "--no-verify",
+        action="store_true",
         help="Skip TLS certificate and hostname verification (development only)",
     )
     parser.add_argument(
-        "-d", "--debug", action="store_true",
+        "-d",
+        "--debug",
+        action="store_true",
         help="Enable debug logging",
     )
 

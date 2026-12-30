@@ -10,19 +10,18 @@ Uses async/await for improved performance and modern Python patterns.
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import os
-import secrets
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Union
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import urllib
 import warnings
 
 from pytak.crypto_functions import INSTALL_MSG, serialize_pkcs12_bundle
+from pytak._xml import MAX_XML_BYTES, parse_xml
+from pytak.constants import TAK_ENROLLMENT_PORT
 
 
 USE_CRYPTOGRAPHY = False
@@ -31,6 +30,7 @@ try:
     from cryptography.hazmat.primitives import serialization, hashes
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.hazmat.primitives.serialization import pkcs12
+
     USE_CRYPTOGRAPHY = True
 except ImportError:
     warnings.warn(
@@ -42,6 +42,7 @@ USE_AIOHTTP = False
 try:
     import aiohttp
     from aiohttp import BasicAuth, ClientTimeout
+
     USE_AIOHTTP = True
 except ImportError:
     warnings.warn(
@@ -178,8 +179,7 @@ class CertificateEnrollment:
         except Exception as e:
             self.logger.error(f"Error in enrollment process: {e}")
 
-    #def _generate_key(self, key_size: int = 4096) -> Optional[rsa.RSAPrivateKey]:
-    def _generate_key(self, key_size: int = 4096) -> Optional:
+    def _generate_key(self, key_size: int = 4096) -> Optional[rsa.RSAPrivateKey]:
         """
         Generate a private RSA key.
 
@@ -198,7 +198,7 @@ class CertificateEnrollment:
             self.logger.error(f"Failed to generate private key: {e}")
             return None
 
-    #def _create_session(self, trust_all: bool) -> aiohttp.ClientSession:
+    # def _create_session(self, trust_all: bool) -> aiohttp.ClientSession:
     def _create_session(self, trust_all: bool):
         """
         Create an aiohttp session with appropriate SSL configuration.
@@ -213,7 +213,7 @@ class CertificateEnrollment:
         timeout = ClientTimeout(total=30)
 
         # Configure SSL context
-        ssl_context = None
+        ssl_context = True
         trust_all = True
         if trust_all:
             ssl_context = False
@@ -221,7 +221,7 @@ class CertificateEnrollment:
         elif self.trust_store_path and os.path.exists(self.trust_store_path):
             # For aiohttp, we would need to create a custom SSL context
             # For now, we'll use the default verification
-            ssl_context = None
+            ssl_context = True
 
         # Create connector with retry configuration
         # Don't pass loop parameter to avoid event loop issues
@@ -251,17 +251,20 @@ class CertificateEnrollment:
             CSR string or None if generation fails
         """
         try:
-            url = f"https://{domain}:8446/Marti/api/tls/config"
+            url = f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/config"
             auth = BasicAuth(username, password)
 
             async with session.get(url, auth=auth) as response:
                 response.raise_for_status()
-                response_text = await response.text()
-
-            self.logger.info(f"Received config response: {response_text}")
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(16384):
+                    if len(body) + len(chunk) > MAX_XML_BYTES:
+                        self.logger.error("Enrollment config exceeds XML byte limit")
+                        return None
+                    body.extend(chunk)
 
             # Parse XML response
-            csr_config = self._parse_config_xml(response_text)
+            csr_config = self._parse_config_xml(bytes(body))
             if not csr_config:
                 self.logger.error("Failed to parse config XML")
                 return None
@@ -278,7 +281,7 @@ class CertificateEnrollment:
             self.logger.error(f"Error generating CSR: {e}")
             return None
 
-    def _parse_config_xml(self, xml_content: str) -> Dict[str, str]:
+    def _parse_config_xml(self, xml_content: Union[str, bytes]) -> Dict[str, str]:
         """
         Parse the XML configuration response.
 
@@ -289,7 +292,7 @@ class CertificateEnrollment:
             Dictionary of configuration parameters
         """
         try:
-            root = ET.fromstring(xml_content)
+            root = parse_xml(xml_content)
             config = {}
 
             # Handle different XML structures - try both formats
@@ -311,10 +314,9 @@ class CertificateEnrollment:
                         if name and value:
                             config[name] = value
 
-            self.logger.debug(f"Parsed config: {config}")
             return config
-        except Exception as e:
-            self.logger.error(f"Error parsing XML config: {e}")
+        except (ET.ParseError, ValueError):
+            self.logger.error("Invalid or oversized enrollment config XML")
             return {}
 
     def _create_csr_from_config(self, config: Dict[str, str], private_key) -> str:
@@ -396,12 +398,10 @@ class CertificateEnrollment:
         try:
             # Choose endpoint based on version
             if use_v2:
-                url = (
-                    f"https://{domain}:8446/Marti/api/tls/signClient/v2?clientUid=test"
-                )
+                url = f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/signClient/v2?clientUid=test"
                 content_type = "application/pkcs10"
             else:
-                url = f"https://{domain}:8446/Marti/api/tls/signClient?clientUid=test"
+                url = f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/signClient?clientUid=test"
                 content_type = "application/pkcs10"
 
             auth = BasicAuth(username, password)
@@ -560,13 +560,11 @@ class CertificateEnrollment:
                 self.logger.info("Pre-validating certificate parsing...")
                 from cryptography import x509
 
-                test_cert = x509.load_pem_x509_certificate(
-                    signed_cert_pem.encode("utf-8")
-                )
-                self.logger.info(f"✅ Signed certificate validation passed")
+                x509.load_pem_x509_certificate(signed_cert_pem.encode("utf-8"))
+                self.logger.info("✅ Signed certificate validation passed")
 
                 for i, ca_pem in enumerate(ca_pems):
-                    test_ca = x509.load_pem_x509_certificate(ca_pem.encode("utf-8"))
+                    x509.load_pem_x509_certificate(ca_pem.encode("utf-8"))
                     self.logger.info(f"✅ CA certificate {i} validation passed")
 
             except Exception as validation_error:
@@ -629,7 +627,8 @@ class CertificateEnrollment:
             # First, let's try to load it as PKCS12 using the original method
             try:
                 pkcs12_data = pkcs12.load_key_and_certificates(
-                    response_content, b"atakatak"  # Default password from original code
+                    response_content,
+                    b"atakatak",  # Default password from original code
                 )
                 private_key_from_p12, certificate, additional_certificates = pkcs12_data
 

@@ -20,9 +20,12 @@ except ImportError:
         def __call__(self, *args, **kwargs):
             super().__call__(*args, **kwargs)
             ret = self.return_value
+
             async def _coro():
                 return ret
+
             return _coro()
+
 
 import pytest
 
@@ -111,7 +114,9 @@ async def test_marti_tx_worker_posts_cot():
     mock_session = mock.MagicMock()
     mock_session.post = mock.MagicMock(return_value=_AsyncCM(200))
 
-    worker = MartiTXWorker(queue, config, mock_session, "https://tak.example.com:8443", "test-uid")
+    worker = MartiTXWorker(
+        queue, config, mock_session, "https://tak.example.com:8443", "test-uid"
+    )
     await worker.handle_data(SAMPLE_COT)
 
     mock_session.post.assert_called_once()
@@ -127,7 +132,9 @@ async def test_marti_tx_worker_skips_empty():
     """MartiTXWorker.handle_data() should not POST empty data."""
     queue = asyncio.Queue()
     mock_session = mock.MagicMock()
-    worker = MartiTXWorker(queue, {}, mock_session, "https://tak.example.com:8443", "uid")
+    worker = MartiTXWorker(
+        queue, {}, mock_session, "https://tak.example.com:8443", "uid"
+    )
     await worker.handle_data(b"")
     mock_session.post.assert_not_called()
 
@@ -140,7 +147,9 @@ async def test_marti_tx_worker_logs_non_200():
     mock_session = mock.MagicMock()
     mock_session.post = mock.MagicMock(return_value=_AsyncCM(500))
 
-    worker = MartiTXWorker(queue, {}, mock_session, "https://tak.example.com:8443", "uid")
+    worker = MartiTXWorker(
+        queue, {}, mock_session, "https://tak.example.com:8443", "uid"
+    )
     # Should not raise even on a 500
     await worker.handle_data(SAMPLE_COT)
     mock_session.post.assert_called_once()
@@ -158,7 +167,9 @@ async def test_marti_tx_worker_raises_on_cert_rejection():
         )
     )
 
-    worker = MartiTXWorker(queue, {}, mock_session, "https://tak.example.com:8443", "uid")
+    worker = MartiTXWorker(
+        queue, {}, mock_session, "https://tak.example.com:8443", "uid"
+    )
     with pytest.raises(PermissionError):
         await worker.handle_data(SAMPLE_COT)
 
@@ -174,9 +185,7 @@ async def test_marti_rx_worker_polls_and_enqueues():
     queue = asyncio.Queue()
 
     mock_session = mock.MagicMock()
-    mock_session.get = mock.MagicMock(
-        return_value=_AsyncCM(200, SAMPLE_SA_RESPONSE)
-    )
+    mock_session.get = mock.MagicMock(return_value=_AsyncCM(200, SAMPLE_SA_RESPONSE))
 
     worker = MartiRXWorker(queue, {}, mock_session, "https://tak.example.com:8443")
     await worker.run_once()
@@ -259,9 +268,11 @@ async def test_make_workers_marti_scheme():
     cfg = config["test"]
 
     with mock.patch(
-        "pytak.marti_txworker_factory", new=AsyncMock(return_value=mock.MagicMock(spec=MartiTXWorker))
+        "pytak.marti_txworker_factory",
+        new=AsyncMock(return_value=mock.MagicMock(spec=MartiTXWorker)),
     ) as mock_tx, mock.patch(
-        "pytak.marti_rxworker_factory", new=AsyncMock(return_value=mock.MagicMock(spec=MartiRXWorker))
+        "pytak.marti_rxworker_factory",
+        new=AsyncMock(return_value=mock.MagicMock(spec=MartiRXWorker)),
     ) as mock_rx:
         tx_q, rx_q = asyncio.Queue(), asyncio.Queue()
         write_worker, read_worker = await _make_workers(tx_q, rx_q, cfg)

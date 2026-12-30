@@ -51,9 +51,9 @@ def test_convert_cert():
 
         # Mock the save_pem function
         with mock.patch("pytak.crypto_functions.save_pem") as mock_save_pem:
-            mock_save_pem.side_effect = lambda pem: NamedTemporaryFile(
-                delete=False
-            ).name
+            mock_save_pem.side_effect = lambda pem: (
+                NamedTemporaryFile(delete=False).name
+            )
 
             cert_paths = pytak.crypto_functions.convert_cert(cert_path, cert_pass)
 
