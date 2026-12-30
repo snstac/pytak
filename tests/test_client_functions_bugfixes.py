@@ -260,7 +260,7 @@ async def test_resolve_tak_url_brackets_ipv6_in_cot_url(tmp_path, host, expected
 
 
 @pytest.mark.asyncio
-async def test_unicast_udp_reader_binds_locally_not_to_remote_host():
+async def test_unicast_udp_reader_binds_locally_not_to_remote_host(udp_sockets):
     """udp://<remote>:<port> must create a reader without EADDRNOTAVAIL."""
     writer = mock.MagicMock()
     routes = []
@@ -283,14 +283,14 @@ async def test_unicast_udp_reader_binds_locally_not_to_remote_host():
         reader.close()
 
 
-def test_local_address_for_loopback_peer():
+def test_local_address_for_loopback_peer(udp_sockets):
     """The routed local address for a loopback peer is a loopback address."""
     assert cf._local_address_for("127.0.0.1", 6969).startswith("127.")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows binds all")
 @pytest.mark.asyncio
-async def test_unicast_udp_reader_keeps_local_bind_address():
+async def test_unicast_udp_reader_keeps_local_bind_address(udp_sockets):
     """A local unicast address (e.g. loopback) is still bound explicitly."""
     reader, writer = await pytak.create_udp_client(urlparse("udp+ro://127.0.0.1:0"))
     try:
@@ -301,11 +301,11 @@ async def test_unicast_udp_reader_keeps_local_bind_address():
 
 
 @pytest.mark.asyncio
-async def test_udp_reader_setup_failure_closes_writer_and_socket():
+async def test_udp_reader_setup_failure_closes_writer_and_socket(udp_sockets):
     """If reader setup fails, the writer and reader socket must not leak."""
     writer = mock.MagicMock()
     sockets = []
-    real_socket = socket.socket
+    real_socket = cf.socket.socket
 
     def tracking_socket(*args, **kwargs):
         sock = real_socket(*args, **kwargs)

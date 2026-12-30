@@ -665,8 +665,8 @@ async def test_udp_broadcast_writer_enables_so_broadcast():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows binds all")
 @pytest.mark.asyncio
-async def test_udp_reader_bind_in_use_is_not_masked_and_closes_writer():
-    holder = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+async def test_udp_reader_bind_in_use_is_not_masked_and_closes_writer(udp_sockets):
+    holder = cf.socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     holder.bind(("127.0.0.1", 0))
     port = holder.getsockname()[1]
     writer = mock.MagicMock()
@@ -683,7 +683,7 @@ async def test_udp_reader_bind_in_use_is_not_masked_and_closes_writer():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows binds all")
 @pytest.mark.asyncio
-async def test_udp_broadcast_reader_bind_error_not_retried_on_any():
+async def test_udp_broadcast_reader_bind_error_not_retried_on_any(udp_sockets):
     """Broadcast keeps binding to the named address; errors propagate."""
     with pytest.raises(OSError) as excinfo:
         await cf.create_udp_client(urlparse("udp+broadcast+ro://192.0.2.10:0"))
@@ -691,8 +691,8 @@ async def test_udp_broadcast_reader_bind_error_not_retried_on_any():
 
 
 @pytest.mark.asyncio
-async def test_udp_reuseport_unavailable_is_tolerated():
-    real_socket = socket.socket
+async def test_udp_reuseport_unavailable_is_tolerated(udp_sockets):
+    real_socket = cf.socket.socket
 
     class NoReusePort(real_socket):
         def setsockopt(self, level, option, value):
@@ -712,7 +712,7 @@ async def test_udp_reuseport_unavailable_is_tolerated():
 
 
 @pytest.mark.asyncio
-async def test_udp_multicast_membership_failure_closes_everything():
+async def test_udp_multicast_membership_failure_closes_everything(udp_sockets):
     writer = mock.MagicMock()
     fake_reader = mock.MagicMock()
     fake_reader.socket.setsockopt.side_effect = OSError(errno.ENODEV, "no iface")
@@ -727,7 +727,7 @@ async def test_udp_multicast_membership_failure_closes_everything():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows binds all")
 @pytest.mark.asyncio
-async def test_udp_multicast_reader_joins_group():
+async def test_udp_multicast_reader_joins_group(udp_sockets):
     reader, writer = await cf.create_udp_client(urlparse("udp+ro://239.2.3.1:0"))
     try:
         assert writer is None
@@ -737,7 +737,7 @@ async def test_udp_multicast_reader_joins_group():
 
 
 @pytest.mark.asyncio
-async def test_udp_reader_none_from_socket_returns_writer():
+async def test_udp_reader_none_from_socket_returns_writer(udp_sockets):
     writer = mock.MagicMock()
     patcher, _ = _patch_dgconnect(writer)
     with patcher, mock.patch.object(cf, "from_socket", _awaitable(None)):

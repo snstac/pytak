@@ -74,7 +74,7 @@ def gen_url(request) -> ParseResult:
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp():
+async def test_protocol_factory_udp(udp_sockets):
     """Test creating a UDP reader & writer with `pytak.protocol_factory()`."""
     test_url1: str = "udp://localhost"
     config: dict = {"COT_URL": test_url1}
@@ -84,7 +84,7 @@ async def test_protocol_factory_udp():
 
 
 @pytest.mark.asyncio
-async def test_txworker_factory_udp():
+async def test_txworker_factory_udp(udp_sockets):
     test_url1: str = "udp://localhost"
 
     config_p = ConfigParser()
@@ -98,7 +98,7 @@ async def test_txworker_factory_udp():
 
 
 @pytest.mark.asyncio
-async def test_rxworker_factory_udp():
+async def test_rxworker_factory_udp(udp_sockets):
     test_url1: str = "udp://localhost"
 
     config_p = ConfigParser()
@@ -182,7 +182,7 @@ def test_get_ssl_ctx_removes_pkcs12_temporary_pems(tmp_path, load_error):
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp_broadcast():
+async def test_protocol_factory_udp_broadcast(udp_sockets):
     """Test creating a broadcast UDP reader & writer with `pytak.protocol_factory()`."""
     test_url1: str = "udp+broadcast://localhost:6666"
     config: dict = {"COT_URL": test_url1}
@@ -192,7 +192,7 @@ async def test_protocol_factory_udp_broadcast():
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp_multicast():
+async def test_protocol_factory_udp_multicast(udp_sockets):
     """Test creating a multicast UDP reader & writer with `pytak.protocol_factory()`."""
     test_url1: str = "udp://239.2.3.1"
     config: dict = {"COT_URL": test_url1}
@@ -202,7 +202,7 @@ async def test_protocol_factory_udp_multicast():
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp_multicast_wo():
+async def test_protocol_factory_udp_multicast_wo(udp_sockets):
     """Test creating a multicast UDP writer only with `pytak.protocol_factory()`."""
     test_url1: str = "udp+wo://239.2.3.1"
     config: dict = {"COT_URL": test_url1}
@@ -212,7 +212,7 @@ async def test_protocol_factory_udp_multicast_wo():
 
 
 @pytest.mark.asyncio
-async def test_protocol_factory_udp_multicast_ro():
+async def test_protocol_factory_udp_multicast_ro(udp_sockets):
     """Test creating a multicast UDP reader only with `pytak.protocol_factory()`."""
     test_url1: str = "udp+ro://239.2.3.1"
     config: dict = {"COT_URL": test_url1}
@@ -454,8 +454,10 @@ async def test_protocol_factory_tcp():
     """Test creating a TCP reader & writer with `pytak.protocol_factory()`."""
     test_url1: str = "tcp://localhost"
     config: dict = {"COT_URL": test_url1}
-    with mock.patch("socket.socket.connect"):
+    streams = (asyncio.StreamReader(), mock.Mock(spec=asyncio.StreamWriter))
+    with mock.patch("asyncio.open_connection", AsyncMock(return_value=streams)) as connect:
         reader, writer = await pytak.protocol_factory(config)
+        connect.assert_awaited_once_with("localhost", int(pytak.DEFAULT_COT_PORT))
         assert isinstance(reader, asyncio.StreamReader)
         assert isinstance(writer, asyncio.StreamWriter)
 

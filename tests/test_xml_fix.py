@@ -15,19 +15,4 @@ def test_real_xml():
 
     config = enrollment._parse_config_xml(xml_content)
 
-    print("✅ XML Parsing Test Results:")
-    print(f"   Original XML: {xml_content[:50]}...")
-    print(f"   Parsed config: {config}")
-
-    expected = {"O": "SNSTAC", "OU": "TAK"}
-    if config == expected:
-        print("✅ SUCCESS: XML parsing is working correctly!")
-        return True
-    else:
-        print(f"❌ FAILED: Expected {expected}, got {config}")
-        return False
-
-
-if __name__ == "__main__":
-    success = test_real_xml()
-    exit(0 if success else 1)
+    assert config == {"O": "SNSTAC", "OU": "TAK"}
