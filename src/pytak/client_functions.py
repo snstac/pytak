@@ -285,7 +285,9 @@ async def _server_cert_fingerprint_async(hostname: str, port: int) -> Optional[s
     except Exception as exc:
         logging.debug(
             "Could not read TAK server certificate fingerprint for %s:%s: %s",
-            hostname, port, exc,
+            hostname,
+            port,
+            exc,
         )
         return None
 
@@ -324,7 +326,10 @@ async def resolve_tak_url(tak_url: str) -> dict:
     new_server_fp_path = _cert_cache_server_fingerprint_path(new_p12_path)
     logging.debug(
         "TAK cert cache path (new key): %s (host=%s port=%s user=%s)",
-        new_p12_path, hostname, port, username,
+        new_p12_path,
+        hostname,
+        port,
+        username,
     )
 
     p12_path, pass_path = new_p12_path, new_pass_path
@@ -338,7 +343,11 @@ async def resolve_tak_url(tak_url: str) -> dict:
     server_fp_path = _cert_cache_server_fingerprint_path(p12_path)
 
     passphrase: str = ""
-    if os.path.isfile(p12_path) and not os.path.islink(pass_path) and os.path.isfile(pass_path):
+    if (
+        os.path.isfile(p12_path)
+        and not os.path.islink(pass_path)
+        and os.path.isfile(pass_path)
+    ):
         with open(pass_path) as f:
             passphrase = f.read().strip()
 
@@ -362,7 +371,8 @@ async def resolve_tak_url(tak_url: str) -> dict:
     if server_cert_changed:
         logging.info(
             "TAK cert cache stale: server certificate changed for %s:%s",
-            hostname, TAK_ENROLLMENT_PORT,
+            hostname,
+            TAK_ENROLLMENT_PORT,
         )
 
     cache_valid = (
@@ -393,16 +403,27 @@ async def resolve_tak_url(tak_url: str) -> dict:
 
     # A missing fingerprint cannot be filled in by an unauthenticated probe:
     # only a successful enrollment associates this identity with this server.
-    missing_fp = not legacy_cache_selected and current_server_fp and not cached_server_fp
-    if cache_valid and not server_cert_changed and not migrate_legacy and not missing_fp:
+    missing_fp = (
+        not legacy_cache_selected and current_server_fp and not cached_server_fp
+    )
+    if (
+        cache_valid
+        and not server_cert_changed
+        and not migrate_legacy
+        and not missing_fp
+    ):
         logging.info(
             "TAK cert cache hit: using cached certificate for %s@%s:%s",
-            username, hostname, port,
+            username,
+            hostname,
+            port,
         )
     else:
         logging.info(
             "TAK cert cache miss: enrolling new certificate for %s@%s:%s",
-            username, hostname, port,
+            username,
+            hostname,
+            port,
         )
         from pytak.crypto_classes import CertificateEnrollment
 
@@ -412,8 +433,10 @@ async def resolve_tak_url(tak_url: str) -> dict:
         # Stage every enrollment. The enrollment API can return without writing
         # a file on failure; an existing p12 is not proof of a successful refresh.
         with tempfile.NamedTemporaryFile(
-            prefix=".pytak-migrate-", suffix=".tmp",
-            dir=Path(new_p12_path).parent, delete=False,
+            prefix=".pytak-migrate-",
+            suffix=".tmp",
+            dir=Path(new_p12_path).parent,
+            delete=False,
         ) as temporary:
             temporary_p12 = temporary.name
         try:
@@ -465,7 +488,9 @@ async def resolve_tak_url(tak_url: str) -> dict:
             logging.warning(
                 "TAK legacy cert migration failed for %s@%s (%s); "
                 "keeping legacy cache and suppressing retries until restart",
-                username, hostname, type(exc).__name__,
+                username,
+                hostname,
+                type(exc).__name__,
             )
         finally:
             try:
@@ -586,6 +611,7 @@ async def ws_factory(
             # No client cert — connect with server-cert verification disabled
             # (TAK servers routinely use self-signed certs)
             import ssl as _ssl
+
             ssl_ctx = _ssl.create_default_context()
             ssl_ctx.check_hostname = False
             ssl_ctx.verify_mode = _ssl.CERT_NONE
@@ -779,13 +805,15 @@ async def protocol_factory(  # NOQA pylint: disable=too-many-locals,too-many-bra
         path = cot_url.netloc + cot_url.path
         file_path = Path(path)
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        writer = open(file_path, 'wb+')
+        writer = open(file_path, "wb+")
 
     # TAK onboarding URL — enroll, cache cert, then connect as TLS
     elif base_scheme == "tak":
         tak_config = await resolve_tak_url(config.get("COT_URL", ""))
         config.update(tak_config)
-        reader, writer = await create_tls_client(config, urlparse(tak_config["COT_URL"]))
+        reader, writer = await create_tls_client(
+            config, urlparse(tak_config["COT_URL"])
+        )
 
     # Default
     if not reader and not writer:
@@ -892,9 +920,7 @@ async def create_udp_client(
                     allow_broadcast=is_broadcast,
                 )
                 if is_broadcast:
-                    client.socket.setsockopt(
-                        socket.SOL_SOCKET, socket.SO_BROADCAST, 1
-                    )
+                    client.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                 if is_multicast:
                     client.socket.setsockopt(
                         socket.IPPROTO_IP,
@@ -1110,7 +1136,10 @@ async def create_tls_client(
 
     try:
         reader, writer = await asyncio.open_connection(
-            host.strip("[]"), port, ssl=ssl_ctx, server_hostname=expected_server_hostname
+            host.strip("[]"),
+            port,
+            ssl=ssl_ctx,
+            server_hostname=expected_server_hostname,
         )
     except ssl.SSLCertVerificationError as exc:
         raise SyntaxError(
@@ -1336,9 +1365,7 @@ def _reconnect_number(config: SectionProxy, key: str, default: str) -> float:
 
 def _reconnect_jitter(config: SectionProxy) -> float:
     """Read a reconnect jitter fraction in the half-open range [0, 1)."""
-    value = float(
-        config.get("PYTAK_RECONNECT_JITTER", pytak.DEFAULT_RECONNECT_JITTER)
-    )
+    value = float(config.get("PYTAK_RECONNECT_JITTER", pytak.DEFAULT_RECONNECT_JITTER))
     if value < 0 or value >= 1:
         raise ValueError("PYTAK_RECONNECT_JITTER must be >= 0 and < 1")
     return value
@@ -1362,9 +1389,7 @@ async def supervise_with_reconnect(
     initial = _reconnect_number(
         config, "PYTAK_RECONNECT_INITIAL", pytak.DEFAULT_RECONNECT_INITIAL
     )
-    maximum = _reconnect_number(
-        config, "PYTAK_RECONNECT_MAX", pytak.DEFAULT_BACKOFF
-    )
+    maximum = _reconnect_number(config, "PYTAK_RECONNECT_MAX", pytak.DEFAULT_BACKOFF)
     factor = _reconnect_number(
         config, "PYTAK_RECONNECT_FACTOR", pytak.DEFAULT_RECONNECT_FACTOR
     )
@@ -1394,9 +1419,7 @@ async def supervise_with_reconnect(
                 delay = initial
             sleep_for = delay
             if jitter:
-                sleep_for = min(
-                    maximum, delay * random.uniform(1 - jitter, 1 + jitter)
-                )
+                sleep_for = min(maximum, delay * random.uniform(1 - jitter, 1 + jitter))
             logging.warning(
                 "TAK transport unavailable (%s: %s); retrying in %.1fs",
                 type(exc).__name__,

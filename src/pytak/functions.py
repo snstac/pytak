@@ -62,7 +62,7 @@ def split_host(host: str, port: Union[int, None] = None) -> Tuple[str, int]:
     """Split a host:port string or host, port params into a host,port tuple."""
     addr: str
     _port: str
-    
+
     if ":" in host:
         addr, _port = host.split(":")
         port = int(_port)
@@ -178,9 +178,7 @@ def parse_mqtt_url(url: Union[str, ParseResult]) -> MqttUrlParts:
         )
 
     use_tls = base_scheme == "mqtts"
-    default_port = (
-        pytak.DEFAULT_MQTTS_PORT if use_tls else pytak.DEFAULT_MQTT_PORT
-    )
+    default_port = pytak.DEFAULT_MQTTS_PORT if use_tls else pytak.DEFAULT_MQTT_PORT
 
     host = _url.hostname or ""
     if not host:
@@ -554,23 +552,29 @@ def tak_pong() -> bytes:
     event.set("type", "t-x-d-d")
     event.set("uid", "takPong")
     event.set("how", "m-g")
-    
+
     # Optimized: Compute time once and reuse
     current_time: str = pytak.cot_time()
     event.set("time", current_time)
     event.set("start", current_time)
     event.set("stale", pytak.cot_time(3600))
-    
+
     return ET.tostring(event)
 
 
-async def enroll_tak(host: str, username: str, password: str, passphrase: Optional[str] = None) -> Tuple[str, str]:
+async def enroll_tak(
+    host: str, username: str, password: str, passphrase: Optional[str] = None
+) -> Tuple[str, str]:
     enrollment = pytak.crypto_classes.CertificateEnrollment()
-    passphrase = secrets.token_urlsafe(pytak.DEFAULT_TLS_ENROLLMENT_CERT_PASSPHRASE_LENGTH) if passphrase is None else passphrase
+    passphrase = (
+        secrets.token_urlsafe(pytak.DEFAULT_TLS_ENROLLMENT_CERT_PASSPHRASE_LENGTH)
+        if passphrase is None
+        else passphrase
+    )
 
     # Create a temporary file to store the certificate
     output_path = None
-    
+
     # Use tempfile to create a temp file for the cert
     with tempfile.NamedTemporaryFile(suffix=".p12", delete=False) as tmpfile:
         output_path = tmpfile.name
@@ -581,7 +585,7 @@ async def enroll_tak(host: str, username: str, password: str, passphrase: Option
         password=password,
         output_path=output_path,
         passphrase=passphrase,
-        trust_all=True
+        trust_all=True,
     )
 
     return output_path, passphrase
@@ -603,6 +607,8 @@ async def decode_response(response):
         except json.JSONDecodeError:
             # If still fails, return the text content
             response_data = response_text
-            print(f"Failed to decode JSON: {json_error}. Returning text content instead.")
+            print(
+                f"Failed to decode JSON: {json_error}. Returning text content instead."
+            )
             print(f"Response text: {response_text}")
     return response_data

@@ -237,9 +237,7 @@ async def test_resolve_tak_url_brackets_ipv6_in_cot_url(tmp_path, host, expected
 
     with mock.patch("pathlib.Path.home", return_value=tmp_path), mock.patch.object(
         cf, "_server_cert_fingerprint_async", no_fingerprint
-    ), mock.patch.object(
-        cf, "_cached_cert_valid", return_value=True
-    ), mock.patch(
+    ), mock.patch.object(cf, "_cached_cert_valid", return_value=True), mock.patch(
         "pytak.crypto_classes.CertificateEnrollment", return_value=enrollment
     ):
         result = await cf.resolve_tak_url(

@@ -30,6 +30,7 @@ try:
     from cryptography.hazmat.primitives import serialization, hashes
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.hazmat.primitives.serialization import pkcs12
+
     USE_CRYPTOGRAPHY = True
 except ImportError:
     warnings.warn(
@@ -41,6 +42,7 @@ USE_AIOHTTP = False
 try:
     import aiohttp
     from aiohttp import BasicAuth, ClientTimeout
+
     USE_AIOHTTP = True
 except ImportError:
     warnings.warn(
@@ -196,7 +198,7 @@ class CertificateEnrollment:
             self.logger.error(f"Failed to generate private key: {e}")
             return None
 
-    #def _create_session(self, trust_all: bool) -> aiohttp.ClientSession:
+    # def _create_session(self, trust_all: bool) -> aiohttp.ClientSession:
     def _create_session(self, trust_all: bool):
         """
         Create an aiohttp session with appropriate SSL configuration.
@@ -396,9 +398,7 @@ class CertificateEnrollment:
         try:
             # Choose endpoint based on version
             if use_v2:
-                url = (
-                    f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/signClient/v2?clientUid=test"
-                )
+                url = f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/signClient/v2?clientUid=test"
                 content_type = "application/pkcs10"
             else:
                 url = f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/signClient?clientUid=test"
@@ -560,9 +560,7 @@ class CertificateEnrollment:
                 self.logger.info("Pre-validating certificate parsing...")
                 from cryptography import x509
 
-                x509.load_pem_x509_certificate(
-                    signed_cert_pem.encode("utf-8")
-                )
+                x509.load_pem_x509_certificate(signed_cert_pem.encode("utf-8"))
                 self.logger.info("✅ Signed certificate validation passed")
 
                 for i, ca_pem in enumerate(ca_pems):
@@ -629,7 +627,8 @@ class CertificateEnrollment:
             # First, let's try to load it as PKCS12 using the original method
             try:
                 pkcs12_data = pkcs12.load_key_and_certificates(
-                    response_content, b"atakatak"  # Default password from original code
+                    response_content,
+                    b"atakatak",  # Default password from original code
                 )
                 private_key_from_p12, certificate, additional_certificates = pkcs12_data
 

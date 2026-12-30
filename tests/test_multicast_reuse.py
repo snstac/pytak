@@ -55,7 +55,9 @@ class MulticastReuseTestCase(unittest.TestCase):
             second = (None, None)
             try:
                 # This is the call that used to raise OSError(98).
-                second = await pytak.create_udp_client(urlparse(f"udp+ro://{GROUP}:{PORT}"))
+                second = await pytak.create_udp_client(
+                    urlparse(f"udp+ro://{GROUP}:{PORT}")
+                )
                 for _r, _w in (second,):
                     pass
                 self.assertIsNotNone(second)

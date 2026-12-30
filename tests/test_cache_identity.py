@@ -124,5 +124,7 @@ def test_rejection_clears_all_formats_only_for_this_user():
         _seed(Path(path), "stale")
     _clear_tak_cert_cache(URL.format("tak.test:8089"))
     assert set(current.parent.iterdir()) == {
-        other, other.with_suffix(".pass"), other.with_suffix(".server")
+        other,
+        other.with_suffix(".pass"),
+        other.with_suffix(".server"),
     }

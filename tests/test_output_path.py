@@ -47,7 +47,6 @@ BAMMCVRlc3QgQ2VydDBcMA0GCSqGSIb3DQEBAQUAA0sAMEgCQQDTgvwjlRHZ9OY2
         ) as mock_load_cert, patch(
             "pytak.crypto_classes.pkcs12.serialize_key_and_certificates"
         ) as mock_serialize:
-
             # Set up mocks
             mock_private_key = Mock()
             mock_gen_key.return_value = mock_private_key
@@ -76,10 +75,7 @@ BAMMCVRlc3QgQ2VydDBcMA0GCSqGSIb3DQEBAQUAA0sAMEgCQQDTgvwjlRHZ9OY2
             "pytak.crypto_classes.x509.load_pem_x509_certificate"
         ) as mock_load_cert, patch(
             "pytak.crypto_classes.pkcs12.serialize_key_and_certificates"
-        ) as mock_serialize, patch(
-            "pytak.crypto_classes.Path.home"
-        ) as mock_home:
-
+        ) as mock_serialize, patch("pytak.crypto_classes.Path.home") as mock_home:
             # Set up mocks
             mock_home.return_value = temp_path
             mock_private_key = Mock()
@@ -98,9 +94,9 @@ BAMMCVRlc3QgQ2VydDBcMA0GCSqGSIb3DQEBAQUAA0sAMEgCQQDTgvwjlRHZ9OY2
 
             # Verify the file was created at the default location
             default_output = temp_path / "Downloads" / "clientCert.p12"
-            assert (
-                default_output.exists()
-            ), f"Certificate not created at default location {default_output}"
+            assert default_output.exists(), (
+                f"Certificate not created at default location {default_output}"
+            )
 
             print(f"✅ Default output path test passed: {default_output}")
 

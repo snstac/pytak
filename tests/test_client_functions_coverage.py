@@ -69,8 +69,7 @@ def _awaitable(value=None, exc=None):
 
 def test_parse_tak_url_non_numeric_port_keeps_host():
     result = cf.parse_tak_url(
-        "tak://com.atakmap.app/enroll?host=takserver.example.com:abc"
-        "&username=u&token=t"
+        "tak://com.atakmap.app/enroll?host=takserver.example.com:abc&username=u&token=t"
     )
     assert result["hostname"] == "takserver.example.com:abc"
     assert result["port"] == pytak.DEFAULT_TAK_STREAMING_PORT
@@ -90,8 +89,7 @@ def test_cached_cert_valid_rejects_p12_without_certificate(tmp_path):
     p12 = tmp_path / "c.p12"
     p12.write_bytes(b"data")
     with mock.patch(
-        "cryptography.hazmat.primitives.serialization.pkcs12."
-        "load_key_and_certificates",
+        "cryptography.hazmat.primitives.serialization.pkcs12.load_key_and_certificates",
         return_value=(None, None, None),
     ):
         assert cf._cached_cert_valid(str(p12), "pw") is False
@@ -108,8 +106,7 @@ def test_cached_cert_valid_legacy_not_valid_after(tmp_path, days, expected):
         )
     )
     with mock.patch(
-        "cryptography.hazmat.primitives.serialization.pkcs12."
-        "load_key_and_certificates",
+        "cryptography.hazmat.primitives.serialization.pkcs12.load_key_and_certificates",
         return_value=(object(), cert, None),
     ):
         assert cf._cached_cert_valid(str(p12), "", buffer_days=30) is expected
@@ -164,6 +161,7 @@ async def test_server_cert_fingerprint_async_success_and_failure():
 @pytest.mark.asyncio
 async def test_missing_server_fingerprint_requires_enrollment(tmp_path):
     """Do not pin the live fingerprint to a possibly stale cached certificate."""
+
     async def enroll(self, **kwargs):
         Path(kwargs["output_path"]).write_bytes(b"renewed")
 

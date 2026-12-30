@@ -16,6 +16,7 @@ from unittest import mock
 try:
     from unittest.mock import AsyncMock
 except ImportError:
+
     class AsyncMock(mock.MagicMock):
         def __call__(self, *args, **kwargs):
             super().__call__(*args, **kwargs)
@@ -25,6 +26,7 @@ except ImportError:
                 return ret
 
             return _coro()
+
 
 import pytest
 

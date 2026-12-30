@@ -10,9 +10,9 @@ from pytak.crypto_classes import CertificateEnrollment
 @pytest.mark.asyncio
 async def test_async_enrollment():
     enrollment = CertificateEnrollment()
-    with mock.patch("aiohttp.ClientSession.get", side_effect=OSError("offline")) as get, mock.patch(
-        "aiohttp.ClientSession.post"
-    ) as post:
+    with mock.patch(
+        "aiohttp.ClientSession.get", side_effect=OSError("offline")
+    ) as get, mock.patch("aiohttp.ClientSession.post") as post:
         await enrollment.begin_enrollment(
             domain="example.invalid", username="test", password="test", trust_all=True
         )

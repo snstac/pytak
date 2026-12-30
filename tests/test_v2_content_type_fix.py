@@ -10,6 +10,7 @@ from pytak.crypto_classes import CertificateEnrollment
 from cryptography.hazmat.primitives.asymmetric import rsa
 import pytest
 
+
 @pytest.mark.asyncio
 async def test_v2_json_parsing_with_wrong_content_type():
     """Test JSON parsing when server returns text/plain instead of application/json."""

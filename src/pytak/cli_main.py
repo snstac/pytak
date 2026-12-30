@@ -358,7 +358,10 @@ def _clear_tak_cert_cache(raw_url: str) -> None:
     username = params["username"]
 
     identity = (hostname, params["port"], username)
-    for cert_path, _ in (_cert_cache_paths(*identity), *_previous_cache_paths(*identity)):
+    for cert_path, _ in (
+        _cert_cache_paths(*identity),
+        *_previous_cache_paths(*identity),
+    ):
         _remove_cache_entry(cert_path)
 
 
@@ -374,7 +377,9 @@ def _tak_connection_candidates(raw_url: str, resolved_cot_url: str) -> list:
     if resolved_cot_url.startswith("wss://"):
         candidates.append(f"marti://{hostname}:{port}")
         if explicit_port and port != pytak.DEFAULT_MARTI_PORT:
-            candidates.append(f"wss://{hostname}:{pytak.DEFAULT_MARTI_PORT}{DEFAULT_WS_PATH}")
+            candidates.append(
+                f"wss://{hostname}:{pytak.DEFAULT_MARTI_PORT}{DEFAULT_WS_PATH}"
+            )
             candidates.append(f"marti://{hostname}:{pytak.DEFAULT_MARTI_PORT}")
     elif resolved_cot_url.startswith("tls://"):
         # Keep a streaming fallback only when the tak:// URL explicitly names
@@ -414,7 +419,9 @@ async def _run(args) -> None:
     transport_candidates = [raw_url]
     if raw_url.lower().startswith("tak://"):
         await _resolve_tak_url(raw_url, cfg)
-        transport_candidates = _tak_connection_candidates(raw_url, cfg.get("COT_URL", ""))
+        transport_candidates = _tak_connection_candidates(
+            raw_url, cfg.get("COT_URL", "")
+        )
 
     tx_source = _get_tx_source(args, sys.stdin.isatty())
 
@@ -504,8 +511,7 @@ async def _run(args) -> None:
                 flush=True,
             )
             print(
-                "[pytak] Final failure: "
-                f"{type(last_exc).__name__}: {last_exc}",
+                f"[pytak] Final failure: {type(last_exc).__name__}: {last_exc}",
                 file=sys.stderr,
                 flush=True,
             )
@@ -688,39 +694,49 @@ Examples
 
     parser.add_argument("url", help="TAK destination URL (see schemes above)")
     parser.add_argument(
-        "--rx-only", action="store_true",
+        "--rx-only",
+        action="store_true",
         help="Receive only — ignore stdin, only write to stdout",
     )
     parser.add_argument(
-        "--tx-only", action="store_true",
+        "--tx-only",
+        action="store_true",
         help="Send only — read from stdin, suppress stdout output",
     )
     parser.add_argument(
-        "--tx-file", metavar="PATH",
+        "--tx-file",
+        metavar="PATH",
         help="Send CoT from file (frames XML events on </event>)",
     )
     parser.add_argument(
-        "--tls-cert", metavar="PATH",
+        "--tls-cert",
+        metavar="PATH",
         help="TLS client certificate (.pem or .p12)",
     )
     parser.add_argument(
-        "--tls-key", metavar="PATH",
+        "--tls-key",
+        metavar="PATH",
         help="TLS client private key (.pem), if separate from --tls-cert",
     )
     parser.add_argument(
-        "--tls-ca", metavar="PATH",
+        "--tls-ca",
+        metavar="PATH",
         help="CA trust chain (.pem) for server certificate verification",
     )
     parser.add_argument(
-        "--tls-pass", metavar="PASSWORD",
+        "--tls-pass",
+        metavar="PASSWORD",
         help="Password for --tls-cert (.p12) or encrypted private key",
     )
     parser.add_argument(
-        "--no-verify", action="store_true",
+        "--no-verify",
+        action="store_true",
         help="Skip TLS certificate and hostname verification (development only)",
     )
     parser.add_argument(
-        "-d", "--debug", action="store_true",
+        "-d",
+        "--debug",
+        action="store_true",
         help="Enable debug logging",
     )
 

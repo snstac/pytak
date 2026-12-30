@@ -9,6 +9,7 @@ from pytak.crypto_classes import CertificateEnrollment
 from cryptography.hazmat.primitives.asymmetric import rsa
 import pytest
 
+
 @pytest.mark.asyncio
 async def test_v2_headerless_format():
     """Test v2 endpoint format with headerless PEM certificates."""

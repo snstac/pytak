@@ -37,7 +37,6 @@ from types import ModuleType
 from typing import List, Optional, Dict, Any
 
 
-
 from dataclasses import dataclass
 from typing import Set, Union, cast
 
@@ -99,12 +98,18 @@ def _takmsg2xml(msg) -> Optional[bytes]:
     """
     try:
         from datetime import timezone as _tz
+
         cot = msg.cotEvent
         if not cot.uid:
             return None
 
         def _ms2iso(ms: int) -> str:
-            return datetime.fromtimestamp(ms / 1000.0, tz=_tz.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+            return (
+                datetime.fromtimestamp(ms / 1000.0, tz=_tz.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%S.%f"
+                )[:-3]
+                + "Z"
+            )
 
         attrib = {
             "type": cot.type,
@@ -121,13 +126,17 @@ def _takmsg2xml(msg) -> Optional[bytes]:
             attrib["qos"] = cot.qos
 
         event = ET.Element("event", attrib)
-        ET.SubElement(event, "point", {
-            "lat": pytak.truncate_float(cot.lat),
-            "lon": pytak.truncate_float(cot.lon),
-            "hae": str(cot.hae),
-            "ce": str(cot.ce),
-            "le": str(cot.le),
-        })
+        ET.SubElement(
+            event,
+            "point",
+            {
+                "lat": pytak.truncate_float(cot.lat),
+                "lon": pytak.truncate_float(cot.lon),
+                "hae": str(cot.hae),
+                "ce": str(cot.ce),
+                "le": str(cot.le),
+            },
+        )
 
         detail = ET.SubElement(event, "detail")
         d = cot.detail
@@ -147,23 +156,46 @@ def _takmsg2xml(msg) -> Optional[bytes]:
                 # Keep structured protobuf fields even when raw detail is unsafe.
                 pass
         if d.HasField("contact") and (d.contact.callsign or d.contact.endpoint):
-            ET.SubElement(detail, "contact", {
-                k: v for k, v in [("callsign", d.contact.callsign), ("endpoint", d.contact.endpoint)] if v
-            })
+            ET.SubElement(
+                detail,
+                "contact",
+                {
+                    k: v
+                    for k, v in [
+                        ("callsign", d.contact.callsign),
+                        ("endpoint", d.contact.endpoint),
+                    ]
+                    if v
+                },
+            )
         if d.HasField("group") and d.group.name:
-            ET.SubElement(detail, "__group", {"name": d.group.name, "role": d.group.role})
+            ET.SubElement(
+                detail, "__group", {"name": d.group.name, "role": d.group.role}
+            )
         if d.HasField("track") and (d.track.speed or d.track.course):
-            ET.SubElement(detail, "track", {
-                "speed": str(d.track.speed),
-                "course": str(d.track.course),
-            })
+            ET.SubElement(
+                detail,
+                "track",
+                {
+                    "speed": str(d.track.speed),
+                    "course": str(d.track.course),
+                },
+            )
         if d.HasField("takv") and d.takv.version:
-            ET.SubElement(detail, "takv", {
-                k: v for k, v in [
-                    ("device", d.takv.device), ("platform", d.takv.platform),
-                    ("os", d.takv.os), ("version", d.takv.version),
-                ] if v
-            })
+            ET.SubElement(
+                detail,
+                "takv",
+                {
+                    k: v
+                    for k, v in [
+                        ("device", d.takv.device),
+                        ("platform", d.takv.platform),
+                        ("os", d.takv.os),
+                        ("version", d.takv.version),
+                    ]
+                    if v
+                },
+            )
         # <status battery> is strongly typed in the protobuf, so it is dropped
         # entirely unless reconstructed here — and it is the only device-health
         # field an EUD reports. Anything consuming a protobuf stream (ws://,
@@ -175,16 +207,23 @@ def _takmsg2xml(msg) -> Optional[bytes]:
         if d.HasField("precisionLocation") and (
             d.precisionLocation.geopointsrc or d.precisionLocation.altsrc
         ):
-            ET.SubElement(detail, "precisionlocation", {
-                k: v for k, v in [
-                    ("geopointsrc", d.precisionLocation.geopointsrc),
-                    ("altsrc", d.precisionLocation.altsrc),
-                ] if v
-            })
+            ET.SubElement(
+                detail,
+                "precisionlocation",
+                {
+                    k: v
+                    for k, v in [
+                        ("geopointsrc", d.precisionLocation.geopointsrc),
+                        ("altsrc", d.precisionLocation.altsrc),
+                    ]
+                    if v
+                },
+            )
 
         return ET.tostring(event, encoding="unicode").encode("utf-8")
     except Exception:  # pylint: disable=broad-except
         return None
+
 
 try:
     import aiohttp
@@ -195,7 +234,9 @@ except ImportError:
 
 
 # Optimized: Shared logger configuration to avoid duplication
-def _setup_logger(logger: logging.Logger, level: Optional[int] = None) -> logging.Logger:
+def _setup_logger(
+    logger: logging.Logger, level: Optional[int] = None
+) -> logging.Logger:
     """Configure a logger with standard PyTAK formatting."""
     if not logger.handlers:
         log_level = level or pytak.LOG_LEVEL
@@ -576,9 +617,7 @@ class MartiTXWorker(Worker):
                 json=payload,
             ) as resp:
                 if resp.status not in (200, 201, 204):
-                    self._logger.warning(
-                        "Marti inject returned HTTP %s", resp.status
-                    )
+                    self._logger.warning("Marti inject returned HTTP %s", resp.status)
         except Exception as exc:
             if _is_fatal_tls_cert_error(exc):
                 raise PermissionError(
@@ -703,7 +742,9 @@ class WSTXWorker(Worker):
             try:
                 data = takproto.xml2proto(data, takproto.TAKProtoVer.STREAM)
             except Exception as exc:
-                self._logger.warning("WS TX: Protobuf encode failed, sending raw: %s", exc)
+                self._logger.warning(
+                    "WS TX: Protobuf encode failed, sending raw: %s", exc
+                )
         else:
             self._warn_no_takproto()
         try:
@@ -929,9 +970,7 @@ async def _make_workers(tx_queue, rx_queue, config):
     elif base_scheme in ("ws", "wss"):
         write_worker, read_worker = await pytak.ws_factory(tx_queue, rx_queue, config)
     elif base_scheme in ("mqtt", "mqtts"):
-        write_worker, read_worker = await pytak.mqtt_factory(
-            tx_queue, rx_queue, config
-        )
+        write_worker, read_worker = await pytak.mqtt_factory(tx_queue, rx_queue, config)
     else:
         reader, writer = await pytak.protocol_factory(config)
         write_worker, read_worker = _socket_workers(
@@ -1070,9 +1109,7 @@ class CLITool:
 
         async def close_worker(worker) -> None:
             try:
-                await asyncio.wait_for(
-                    worker.close(), timeout=_WORKER_SHUTDOWN_TIMEOUT
-                )
+                await asyncio.wait_for(worker.close(), timeout=_WORKER_SHUTDOWN_TIMEOUT)
             except asyncio.TimeoutError:
                 self._logger.warning(
                     "Timed out closing worker %s after %.1fs",
@@ -1095,16 +1132,12 @@ class CLITool:
             return worker.__class__.__name__
         return task.get_name() if hasattr(task, "get_name") else repr(task)
 
-    async def _wait_for_cancelled_workers(
-        self, tasks: Set[asyncio.Task]
-    ) -> None:
+    async def _wait_for_cancelled_workers(self, tasks: Set[asyncio.Task]) -> None:
         """Wait a bounded time for cancelled workers to release resources."""
         if not tasks:
             return
 
-        _, stalled = await asyncio.wait(
-            tasks, timeout=_WORKER_SHUTDOWN_TIMEOUT
-        )
+        _, stalled = await asyncio.wait(tasks, timeout=_WORKER_SHUTDOWN_TIMEOUT)
         for task in stalled:
             self._logger.warning(
                 "Worker %s did not stop within %.1fs after cancellation",
@@ -1220,11 +1253,13 @@ class TAKDataPackage:
     """
     Generator for TAK Data Package formatted zip files.
     """
-    
-    def __init__(self, name: str, uid: Optional[str] = None, on_receive_delete: bool = False):
+
+    def __init__(
+        self, name: str, uid: Optional[str] = None, on_receive_delete: bool = False
+    ):
         """
         Initialize TAK Data Package generator.
-        
+
         Args:
             name: Display name for the data package
             uid: Unique identifier (auto-generated if None)
@@ -1234,11 +1269,13 @@ class TAKDataPackage:
         self.uid = uid or str(uuid.uuid4())
         self.on_receive_delete = on_receive_delete
         self.files: List[Dict[str, Any]] = []
-        
-    def add_file(self, file_path: str, ignore: bool = False, zip_entry_name: Optional[str] = None):
+
+    def add_file(
+        self, file_path: str, ignore: bool = False, zip_entry_name: Optional[str] = None
+    ):
         """
         Add a file to the data package.
-        
+
         Args:
             file_path: Path to the file to include
             ignore: Whether to ignore this file during import
@@ -1246,19 +1283,22 @@ class TAKDataPackage:
         """
         if not os.path.exists(file_path):
             raise FileNotFoundError(f"File not found: {file_path}")
-            
+
         entry_name = zip_entry_name or os.path.basename(file_path)
-        
-        self.files.append({
-            'path': file_path,
-            'zip_entry': entry_name,
-            'ignore': ignore
-        })
-        
-    def add_directory(self, dir_path: str, recursive: bool = True, ignore_pattern: Optional[str] = None):
+
+        self.files.append(
+            {"path": file_path, "zip_entry": entry_name, "ignore": ignore}
+        )
+
+    def add_directory(
+        self,
+        dir_path: str,
+        recursive: bool = True,
+        ignore_pattern: Optional[str] = None,
+    ):
         """
         Add all files from a directory to the data package.
-        
+
         Args:
             dir_path: Path to the directory
             recursive: Whether to include subdirectories
@@ -1266,68 +1306,68 @@ class TAKDataPackage:
         """
         if not os.path.exists(dir_path):
             raise FileNotFoundError(f"Directory not found: {dir_path}")
-            
+
         directory = Path(dir_path)
-        
+
         if recursive:
-            files = directory.rglob('*')
+            files = directory.rglob("*")
         else:
-            files = directory.glob('*')
-            
+            files = directory.glob("*")
+
         for file_path in files:
             if file_path.is_file():
                 # Simple pattern matching for ignore_pattern
                 if ignore_pattern and ignore_pattern in file_path.name:
                     continue
-                    
+
                 # Calculate relative path for zip entry
                 relative_path = file_path.relative_to(dir_path)
                 self.add_file(str(file_path), zip_entry_name=str(relative_path))
-    
+
     def _generate_manifest_xml(self) -> str:
         """
         Generate the manifest.xml content based on current configuration.
-        
+
         Returns:
             XML string for the manifest
         """
         # Create root element
         root = ET.Element("MissionPackageManifest", version="2")
-        
+
         # Configuration section
         config = ET.SubElement(root, "Configuration")
-        
+
         # Add parameters
         uid_param = ET.SubElement(config, "Parameter")
         uid_param.set("name", "uid")
         uid_param.set("value", self.uid)
-        
+
         name_param = ET.SubElement(config, "Parameter")
         name_param.set("name", "name")
         name_param.set("value", self.name)
-        
+
         delete_param = ET.SubElement(config, "Parameter")
         delete_param.set("name", "onReceiveDelete")
         delete_param.set("value", str(self.on_receive_delete).lower())
-        
+
         # Contents section
         contents = ET.SubElement(root, "Contents")
-        
+
         for file_info in self.files:
             content = ET.SubElement(contents, "Content")
-            content.set("ignore", str(file_info['ignore']).lower())
-            content.set("zipEntry", file_info['zip_entry'])
-        
+            content.set("ignore", str(file_info["ignore"]).lower())
+            content.set("zipEntry", file_info["zip_entry"])
+
         # Format XML with proper indentation
         self._indent_xml(root)
-        
+
         # Convert to string
         # (ET.tostring's xml_declaration argument is Python 3.8+.)
         xml_str = "<?xml version='1.0' encoding='utf-8'?>\n" + ET.tostring(
-            root, encoding='unicode'
+            root, encoding="unicode"
         )
         return xml_str
-    
+
     def _indent_xml(self, elem, level=0):
         """Add proper indentation to XML elements."""
         indent = "\n" + level * "  "
@@ -1343,11 +1383,16 @@ class TAKDataPackage:
         else:
             if level and (not elem.tail or not elem.tail.strip()):
                 elem.tail = indent
-    
-    def create_package(self, output_path: str, use_dpk_extension: bool = False, include_manifest: bool = True):
+
+    def create_package(
+        self,
+        output_path: str,
+        use_dpk_extension: bool = False,
+        include_manifest: bool = True,
+    ):
         """
         Create the TAK Data Package zip file.
-        
+
         Args:
             output_path: Path where to save the package
             use_dpk_extension: Use .dpk extension instead of .zip
@@ -1355,32 +1400,32 @@ class TAKDataPackage:
         """
         if not self.files:
             raise ValueError("No files added to the package")
-        
+
         # Ensure proper extension
         # Only the file name's extension is replaced; dots in directory
         # names (e.g. "/x/v1.2/out/mission") are left untouched.
-        extension = '.dpk' if use_dpk_extension else '.zip'
+        extension = ".dpk" if use_dpk_extension else ".zip"
         if not output_path.endswith(extension):
             out_dir, out_name = os.path.split(output_path)
             output_path = os.path.join(
                 out_dir, os.path.splitext(out_name)[0] + extension
             )
-        
+
         # Create the zip file
-        with zipfile.ZipFile(output_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+        with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zipf:
             # Add all files
             for file_info in self.files:
-                zipf.write(file_info['path'], file_info['zip_entry'])
+                zipf.write(file_info["path"], file_info["zip_entry"])
                 print(f"Added: {file_info['zip_entry']}")
-            
+
             # Add manifest if requested
             if include_manifest:
                 manifest_xml = self._generate_manifest_xml()
-                
+
                 # Create MANIFEST directory and add manifest.xml
-                zipf.writestr('MANIFEST/manifest.xml', manifest_xml)
+                zipf.writestr("MANIFEST/manifest.xml", manifest_xml)
                 print("Added: MANIFEST/manifest.xml")
-        
+
         print(f"\nTAK Data Package created: {output_path}")
         print(f"Package UID: {self.uid}")
         print(f"Files included: {len(self.files)}")

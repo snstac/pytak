@@ -9,6 +9,7 @@ from pytak.crypto_classes import CertificateEnrollment
 from cryptography.hazmat.primitives.asymmetric import rsa
 import pytest
 
+
 @pytest.mark.asyncio
 async def test_json_escaped_certificate():
     """Test with a certificate that has JSON-escaped newlines."""

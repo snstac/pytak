@@ -47,7 +47,7 @@ from pytak.cli_main import (
 )
 
 TAK_URL = (
-    "tak://com.atakmap.app/enroll?host=takserver.example.com&" "username=user&token=tok"
+    "tak://com.atakmap.app/enroll?host=takserver.example.com&username=user&token=tok"
 )
 
 EVENT = b'<event uid="A"><point lat="1" lon="2"/></event>'

@@ -9,6 +9,7 @@ from pytak.crypto_classes import CertificateEnrollment
 from cryptography.hazmat.primitives.asymmetric import rsa
 import pytest
 
+
 @pytest.mark.asyncio
 async def test_v2_json_processing():
     """Test the JSON certificate response processing from v2 endpoint."""

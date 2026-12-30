@@ -9,6 +9,7 @@ from pytak.crypto_classes import CertificateEnrollment
 from cryptography.hazmat.primitives.asymmetric import rsa
 import pytest
 
+
 @pytest.mark.asyncio
 async def test_pem_formatting_fix():
     """Test PEM formatting fix for malformed certificates."""
@@ -49,7 +50,7 @@ async def test_pem_formatting_fix():
             lines = fixed_pem.split("\n")
             print("Fixed format preview:")
             for i, line in enumerate(lines[:3]):
-                print(f"  Line {i+1}: '{line}'")
+                print(f"  Line {i + 1}: '{line}'")
             if len(lines) > 3:
                 print(f"  ... ({len(lines)} total lines)")
 

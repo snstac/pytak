@@ -20,7 +20,6 @@
 
 Some methods borrowed from https://github.com/aio-libs/aiohttp"""
 
-
 import asyncio
 import enum
 import inspect
@@ -37,9 +36,12 @@ except ImportError:
         def __call__(self, *args, **kwargs):
             super().__call__(*args, **kwargs)
             ret = self.return_value
+
             async def _coro():
                 return ret
+
             return _coro()
+
 
 import pytest
 
@@ -108,7 +110,7 @@ async def test_eventworker() -> None:
     transport = mock.Mock()
     transport.write = mock.Mock()
     transport.is_closing = mock.Mock()
-    
+
     protocol = mock.Mock()
     protocol._drain_helper = AsyncMock()
 
@@ -118,12 +120,15 @@ async def test_eventworker() -> None:
     mock_writer.write = transport.write
     mock_writer.drain = AsyncMock()
 
-    with mock.patch('asyncio.open_connection', new=AsyncMock(return_value=(mock_reader, mock_writer))):
+    with mock.patch(
+        "asyncio.open_connection",
+        new=AsyncMock(return_value=(mock_reader, mock_writer)),
+    ):
         _, writer = await asyncio.open_connection()
         worker: pytak.Worker = pytak.TXWorker(event_queue, {}, writer)
-        
+
         await worker.run_once()
-        
+
         remaining_event = await event_queue.get()
         assert b"taco2" == remaining_event
 
