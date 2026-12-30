@@ -43,6 +43,7 @@ import stat
 import sys
 import xml.etree.ElementTree as ET
 from configparser import RawConfigParser
+from typing import Optional, Set
 
 import pytak
 from pytak._xml import parse_xml
@@ -445,7 +446,7 @@ async def _run(args) -> None:
             try:
                 await clitool.setup()
 
-                tasks = set()
+                tasks: Set[pytak.QueueWorker] = set()
 
                 if tx_source == "stdin":
                     tasks.add(StdinWorker(clitool.tx_queue, config))
@@ -511,7 +512,7 @@ async def _run(args) -> None:
         raise last_exc
 
 
-def dp_main(argv: list = None) -> None:
+def dp_main(argv: Optional[list] = None) -> None:
     """Enroll via ``tak://`` URL and write onboarding data packages."""
     parser = argparse.ArgumentParser(
         prog="pytak dp",

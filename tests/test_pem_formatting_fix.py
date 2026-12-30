@@ -41,13 +41,13 @@ async def test_pem_formatting_fix():
             # Test the PEM formatting fix
             fixed_pem = enrollment._fix_pem_formatting(test_case["malformed"])
 
-            print(f"✅ PEM formatting fix applied")
+            print("✅ PEM formatting fix applied")
             print(f"Original length: {len(test_case['malformed'])}")
             print(f"Fixed length: {len(fixed_pem)}")
 
             # Show first few lines of the fixed PEM
             lines = fixed_pem.split("\n")
-            print(f"Fixed format preview:")
+            print("Fixed format preview:")
             for i, line in enumerate(lines[:3]):
                 print(f"  Line {i+1}: '{line}'")
             if len(lines) > 3:
@@ -57,7 +57,7 @@ async def test_pem_formatting_fix():
             print(f"❌ PEM formatting fix failed: {e}")
 
     # Test with a properly formatted mock response
-    print(f"\n📝 Testing with mock v2 JSON response...")
+    print("\n📝 Testing with mock v2 JSON response...")
 
     mock_response_data = {
         "signedCert": "-----BEGIN CERTIFICATE-----MIIDXTCCAkWgAwIBAgIJAKZVz1Z1YKj2MA0GCSqGSIb3DQEBCwUAMEUxCzAJBgNVBAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBXaWRnaXRzIFB0eSBMdGQwHhcNMjMwMTAxMDAwMDAwWhcNMjQwMTAxMDAwMDAwWjBF-----END CERTIFICATE-----",

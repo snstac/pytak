@@ -18,11 +18,9 @@
 
 """Python Team Awareness Kit (PyTAK) Module Tests."""
 
-import asyncio
 import urllib
 import xml.etree.ElementTree as ET
 
-import pytest
 import pytak
 
 
@@ -58,13 +56,8 @@ def test_parse_cot_url_udp_broadcast():
     assert 6969 == port1
 
 
-def test_split_host():
-    test_host1 = "www.example.com"
-    test_port1 = "9999"
-    combined_host_port = ":".join([test_host1, test_port1])
-    addr, port = pytak.split_host(combined_host_port)
-    assert "www.example.com" == addr
-    assert 9999 == port
+def test_hello_event_accepts_byte_uid():
+    assert b'uid="radio"' in pytak.hello_event(b"radio")
 
 
 def test_split_host_port():

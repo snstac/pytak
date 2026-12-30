@@ -14,17 +14,18 @@ from unittest import mock
 
 import pytest
 
-pytest.importorskip("cryptography")
-aiohttp = pytest.importorskip("aiohttp")
-
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.serialization import pkcs12
-from cryptography.x509.oid import NameOID
-
 from pytak import crypto_classes, crypto_functions
 from pytak.crypto_classes import CertificateEnrollment
+
+try:
+    import aiohttp
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    from cryptography.x509.oid import NameOID
+except ImportError:
+    pytest.skip("Enrollment extras not installed", allow_module_level=True)
 
 PASSWORD = "test-p12-pass"
 DOMAIN = "takserver.example.com"

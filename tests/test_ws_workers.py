@@ -10,7 +10,6 @@
 """Tests for WSTXWorker, WSRXWorker, and ws_factory."""
 
 import asyncio
-import enum
 from unittest import mock
 
 try:

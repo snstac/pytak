@@ -20,7 +20,6 @@
 
 import asyncio
 import queue
-import urllib
 
 import pytest
 import pytak

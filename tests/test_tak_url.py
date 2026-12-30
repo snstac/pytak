@@ -12,7 +12,6 @@
 import asyncio
 import os
 import stat
-import tempfile
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest import mock

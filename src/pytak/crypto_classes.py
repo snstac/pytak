@@ -10,16 +10,13 @@ Uses async/await for improved performance and modern Python patterns.
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import os
-import secrets
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Union
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import urllib
 import warnings
 
 from pytak.crypto_functions import INSTALL_MSG, serialize_pkcs12_bundle
@@ -180,8 +177,7 @@ class CertificateEnrollment:
         except Exception as e:
             self.logger.error(f"Error in enrollment process: {e}")
 
-    #def _generate_key(self, key_size: int = 4096) -> Optional[rsa.RSAPrivateKey]:
-    def _generate_key(self, key_size: int = 4096) -> Optional:
+    def _generate_key(self, key_size: int = 4096) -> Optional[rsa.RSAPrivateKey]:
         """
         Generate a private RSA key.
 
@@ -215,7 +211,7 @@ class CertificateEnrollment:
         timeout = ClientTimeout(total=30)
 
         # Configure SSL context
-        ssl_context = None
+        ssl_context = True
         trust_all = True
         if trust_all:
             ssl_context = False
@@ -223,7 +219,7 @@ class CertificateEnrollment:
         elif self.trust_store_path and os.path.exists(self.trust_store_path):
             # For aiohttp, we would need to create a custom SSL context
             # For now, we'll use the default verification
-            ssl_context = None
+            ssl_context = True
 
         # Create connector with retry configuration
         # Don't pass loop parameter to avoid event loop issues
@@ -564,13 +560,13 @@ class CertificateEnrollment:
                 self.logger.info("Pre-validating certificate parsing...")
                 from cryptography import x509
 
-                test_cert = x509.load_pem_x509_certificate(
+                x509.load_pem_x509_certificate(
                     signed_cert_pem.encode("utf-8")
                 )
-                self.logger.info(f"✅ Signed certificate validation passed")
+                self.logger.info("✅ Signed certificate validation passed")
 
                 for i, ca_pem in enumerate(ca_pems):
-                    test_ca = x509.load_pem_x509_certificate(ca_pem.encode("utf-8"))
+                    x509.load_pem_x509_certificate(ca_pem.encode("utf-8"))
                     self.logger.info(f"✅ CA certificate {i} validation passed")
 
             except Exception as validation_error:

@@ -207,7 +207,7 @@ async def test_protocol_factory_udp_multicast_wo(udp_sockets):
     test_url1: str = "udp+wo://239.2.3.1"
     config: dict = {"COT_URL": test_url1}
     reader, writer = await pytak.protocol_factory(config)
-    assert reader == None
+    assert reader is None
     assert isinstance(writer, pytak.asyncio_dgram.DatagramClient)
 
 

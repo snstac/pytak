@@ -48,8 +48,8 @@ async def test_json_escaped_certificate():
         try:
             from cryptography import x509
 
-            cert_obj = x509.load_pem_x509_certificate(fixed_cert.encode("utf-8"))
-            print(f"✅ Certificate parsing successful!")
+            x509.load_pem_x509_certificate(fixed_cert.encode("utf-8"))
+            print("✅ Certificate parsing successful!")
         except Exception as parse_error:
             print(f"❌ Certificate parsing still failed: {parse_error}")
 
@@ -57,7 +57,7 @@ async def test_json_escaped_certificate():
         print(f"❌ PEM formatting failed: {format_error}")
 
     # Test with the complete v2 JSON processing
-    print(f"\n📋 Testing complete v2 JSON response processing...")
+    print("\n📋 Testing complete v2 JSON response processing...")
 
     mock_response = {
         "signedCert": json_escaped_cert,

@@ -19,7 +19,6 @@
 """Regression tests for client_functions.py and functions.py bug fixes."""
 
 import asyncio
-import socket
 import sys
 import types
 

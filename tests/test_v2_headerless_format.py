@@ -69,7 +69,7 @@ bK9z2ZrZMpm2z4g8K1h2g3xN9h8"""
     print(f"CA cert starts with: {headerless_ca_cert[:50]}...")
 
     # Test individual PEM formatting
-    print(f"\n📋 Testing PEM formatting for signed certificate...")
+    print("\n📋 Testing PEM formatting for signed certificate...")
     try:
         fixed_signed = enrollment._fix_pem_formatting(headerless_signed_cert)
         print(
@@ -81,13 +81,13 @@ bK9z2ZrZMpm2z4g8K1h2g3xN9h8"""
         from cryptography import x509
 
         cert_obj = x509.load_pem_x509_certificate(fixed_signed.encode("utf-8"))
-        print(f"✅ Signed certificate parsing successful!")
+        print("✅ Signed certificate parsing successful!")
         print(f"   Subject: {cert_obj.subject}")
 
     except Exception as e:
         print(f"❌ Signed cert processing failed: {e}")
 
-    print(f"\n📋 Testing PEM formatting for CA certificate...")
+    print("\n📋 Testing PEM formatting for CA certificate...")
     try:
         fixed_ca = enrollment._fix_pem_formatting(headerless_ca_cert)
         print(
@@ -97,14 +97,14 @@ bK9z2ZrZMpm2z4g8K1h2g3xN9h8"""
 
         # Test if it can be parsed
         ca_obj = x509.load_pem_x509_certificate(fixed_ca.encode("utf-8"))
-        print(f"✅ CA certificate parsing successful!")
+        print("✅ CA certificate parsing successful!")
         print(f"   Subject: {ca_obj.subject}")
 
     except Exception as e:
         print(f"❌ CA cert processing failed: {e}")
 
     # Test with complete v2 JSON response (headerless format)
-    print(f"\n📋 Testing complete v2 JSON response with headerless PEM...")
+    print("\n📋 Testing complete v2 JSON response with headerless PEM...")
 
     v2_response = {"signedCert": headerless_signed_cert, "ca0": headerless_ca_cert}
 

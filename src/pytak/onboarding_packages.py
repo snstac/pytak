@@ -29,7 +29,7 @@ from pytak.crypto_functions import write_enrollment_artifacts
 
 
 def _xml_attr_escape(value: str) -> str:
-    return xml_escape(value, {'"': "&quot;", "'": "&apos;"})
+    return xml_escape(value, quote=True)
 
 
 def build_connection_config_pref_xml(
@@ -224,6 +224,8 @@ async def enroll_onboarding_package(
     artifacts = write_enrollment_artifacts(enroll_p12, pw, certs_dir, stem)
     trust_p12 = artifacts.get("pkcs12_truststore_path")
     client_p12 = artifacts["pkcs12_path"]
+    if not client_p12:
+        raise ValueError("Enrollment did not produce a client certificate")
     if not trust_p12:
         raise ValueError(
             "Server did not return a CA chain; ATAK/iTAK data packages need a trust store."

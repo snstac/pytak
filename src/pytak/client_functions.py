@@ -605,9 +605,9 @@ async def ws_factory(
             if _is_cached_enrollment_p12(cert_path):
                 _remove_cache_entry(cert_path)
                 raise PermissionError(
-                    f"WebSocket connection rejected (403): server does not trust "
-                    f"the cached certificate. The stale cert has been deleted. "
-                    f"Re-run pytak with the same tak:// URL to re-enroll."
+                    "WebSocket connection rejected (403): server does not trust "
+                    "the cached certificate. The stale cert has been deleted. "
+                    "Re-run pytak with the same tak:// URL to re-enroll."
                 ) from exc
         raise
     except Exception:
@@ -1068,16 +1068,12 @@ async def create_tls_client(
     host, port = pytak.parse_url(cot_url)
     tls_config: SectionProxy = get_tls_config(config)
 
-    if tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_USERNAME") and tls_config.get(
-        "PYTAK_TLS_CERT_ENROLLMENT_PASSWORD"
-    ):
+    cert_enrollment_username = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_USERNAME")
+    cert_enrollment_password = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_PASSWORD")
+    if cert_enrollment_username and cert_enrollment_password:
         from pytak.crypto_classes import CertificateEnrollment
 
         enrollment = CertificateEnrollment()
-
-        cert_enrollment_username = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_USERNAME")
-        cert_enrollment_password = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_PASSWORD")
-        cert_enrollment_url = tls_config.get("PYTAK_TLS_CERT_ENROLLMENT_URL", host)
 
         cert_enrollment_passphrase = tls_config.get(
             "PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"
@@ -1176,7 +1172,7 @@ def get_ssl_ctx(tls_config: SectionProxy) -> ssl.SSLContext:
     # RAM-backed tmpfs during a long TAK Server outage.
     temporary_cert_paths = []
     if client_cert.endswith(".p12"):
-        cert_paths = convert_cert(client_cert, client_password)
+        cert_paths = convert_cert(client_cert, client_password or "")
         temporary_cert_paths = [path for path in cert_paths.values() if path]
         client_cert = cert_paths["cert_pem_path"]
         client_key = cert_paths["pk_pem_path"]
@@ -1494,7 +1490,7 @@ def cli(app_name: str) -> None:
     cli_args = {k: v for k, v in vars(namespace).items() if v is not None}
 
     # Read config:
-    env_vars = os.environ
+    env_vars = dict(os.environ)
 
     # Remove env vars that contain '%', which ConfigParser or pprint barf on:
     env_vars = {key: val for key, val in env_vars.items() if "%" not in val}
@@ -1525,7 +1521,7 @@ def cli(app_name: str) -> None:
     config: SectionProxy = orig_config[app_name]
     full_config: ConfigParser = orig_config
 
-    pref_package: str = config.get("PREF_PACKAGE", cli_args.get("PREF_PACKAGE"))
+    pref_package = config.get("PREF_PACKAGE", cli_args.get("PREF_PACKAGE"))
     if pref_package and os.path.exists(pref_package):
         pref_config = read_pref_package(pref_package)
         config.update(pref_config)

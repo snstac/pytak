@@ -350,9 +350,9 @@ def cot_event(
     for key, value in optional_attrs.items():
         if value:
             event.set(key, str(value))
-    for key, value in (extra_attrs or {}).items():
-        if value is not None:
-            event.set(str(key), str(value))
+    for key, extra in (extra_attrs or {}).items():
+        if extra is not None:
+            event.set(str(key), str(extra))
 
     event.append(point if point is not None else cot_point(lat, lon, ce, hae, le))
 
@@ -392,13 +392,14 @@ def sanitize_url_credentials(url: str) -> str:
     return urlunparse(parsed)
 
 
-def hello_event(uid: Optional[bytes] = None) -> bytes:
+def hello_event(uid: Union[str, bytes, None] = None) -> bytes:
     """Generate a Hello CoT Event."""
-    uid = uid or "takPing"
-    return gen_cot(uid=uid, cot_type="t-x-d-d")
+    if isinstance(uid, bytes):
+        uid = uid.decode("utf-8")
+    return gen_cot(uid=uid or "takPing", cot_type="t-x-d-d") or b""
 
 
-def unzip_file(zip_src: bytes, zip_dest: Union[bytes, None] = None) -> str:
+def unzip_file(zip_src: str, zip_dest: Optional[str] = None) -> str:
     """Unzips a given zip file, returning the destination path."""
     _zip_dest: str = zip_dest or tempfile.mkdtemp(prefix="pytak_dp_")
     with zipfile.ZipFile(zip_src, "r") as zip_ref:

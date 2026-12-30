@@ -5,8 +5,6 @@ Test the improved certificate processing functionality.
 
 from pytak.crypto_classes import CertificateEnrollment
 
-import tempfile
-import os
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa

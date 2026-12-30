@@ -107,6 +107,7 @@ async def test_v2_endpoint_detection():
 
         # Test the session creation (should work)
         async with enrollment._create_session(trust_all=True) as session:
+            assert not session.closed
             print("✅ Session creation works for both v1 and v2")
 
     except Exception as e:

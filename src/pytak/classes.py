@@ -33,20 +33,19 @@ import uuid
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import ModuleType
 from typing import List, Optional, Dict, Any
-import argparse
-import sys
 
 
-import xml.etree.ElementTree as ET
 
 from dataclasses import dataclass
-from typing import Set, Union
+from typing import Set, Union, cast
 
 from configparser import ConfigParser, RawConfigParser, SectionProxy
 
 import pytak
 from pytak._xml import parse_xml
+from pytak.asyncio_dgram import DatagramServer
 
 try:
     import takproto  # type: ignore
@@ -188,13 +187,15 @@ def _takmsg2xml(msg) -> Optional[bytes]:
         return None
 
 try:
-    import aiohttp as _aiohttp  # type: ignore
+    import aiohttp
+
+    _aiohttp: Optional[ModuleType] = aiohttp
 except ImportError:
     _aiohttp = None
 
 
 # Optimized: Shared logger configuration to avoid duplication
-def _setup_logger(logger: logging.Logger, level: int = None) -> logging.Logger:
+def _setup_logger(logger: logging.Logger, level: Optional[int] = None) -> logging.Logger:
     """Configure a logger with standard PyTAK formatting."""
     if not logger.handlers:
         log_level = level or pytak.LOG_LEVEL
@@ -236,7 +237,7 @@ async def _safe_queue_put(
     discard the new item rather than failing the worker.
     """
     try:
-        size = queue.qsize()
+        size: Union[int, str] = queue.qsize()
     except NotImplementedError:
         # multiprocessing.Queue.qsize() is unavailable on some platforms.
         size = "unknown"
@@ -415,26 +416,25 @@ class RXWorker(Worker):
         self,
         queue: Union[asyncio.Queue, mp.Queue],
         config: Union[None, SectionProxy, dict],
-        reader: asyncio.Protocol,
+        reader: Union[asyncio.StreamReader, DatagramServer],
     ) -> None:
         """Initialize a RXWorker instance."""
         super().__init__(queue, config)
-        self.reader: asyncio.Protocol = reader
+        self.reader = reader
         self.reader_queue = None
 
-    @abc.abstractmethod
     async def handle_data(self, data: bytes) -> None:
-        """Handle data (placeholder method, please override)."""
-        pass
+        """Optional hook; RXWorker.run_once queues inbound data directly."""
 
     async def _readuntil_event(self) -> bytes:
         """Read up to and including "</event>", even past the reader's limit."""
+        reader = cast(asyncio.StreamReader, self.reader)
         separator = b"</event>"
         parts = []
         size = 0
         while True:
             try:
-                last = await self.reader.readuntil(separator)
+                last = await reader.readuntil(separator)
                 if size + len(last) > _MAX_COT_EVENT_SIZE:
                     raise _CoTEventTooLargeError(
                         f"Inbound CoT event exceeds {_MAX_COT_EVENT_SIZE} bytes"
@@ -447,7 +447,7 @@ class RXWorker(Worker):
                     raise _CoTEventTooLargeError(
                         f"Inbound CoT event exceeds {_MAX_COT_EVENT_SIZE} bytes"
                     ) from exc
-                parts.append(await self.reader.readexactly(exc.consumed))
+                parts.append(await reader.readexactly(exc.consumed))
 
     async def readcot(self):
         """Read CoT from the wire until we hit an event boundary."""
@@ -1267,12 +1267,12 @@ class TAKDataPackage:
         if not os.path.exists(dir_path):
             raise FileNotFoundError(f"Directory not found: {dir_path}")
             
-        dir_path = Path(dir_path)
+        directory = Path(dir_path)
         
         if recursive:
-            files = dir_path.rglob('*')
+            files = directory.rglob('*')
         else:
-            files = dir_path.glob('*')
+            files = directory.glob('*')
             
         for file_path in files:
             if file_path.is_file():
