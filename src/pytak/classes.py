@@ -43,7 +43,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Set, Union
 
-from configparser import ConfigParser, SectionProxy
+from configparser import ConfigParser, RawConfigParser, SectionProxy
 
 import pytak
 from pytak._xml import parse_xml
@@ -949,14 +949,18 @@ class CLITool:
 
     def __init__(
         self,
-        config: Union[ConfigParser, SectionProxy],
+        config: Union[RawConfigParser, SectionProxy, dict],
         tx_queue: Union[asyncio.Queue, mp.Queue, None] = None,
         rx_queue: Union[asyncio.Queue, mp.Queue, None] = None,
     ) -> None:
-        """Initialize CLITool instance."""
+        """Use [pytak], a sole app section, or DEFAULT for a sectionless parser.
+
+        Pass an explicit section when a multi-app file has no [pytak] section.
+        Section proxies and dictionaries are used in place, not copied.
+        """
         self.tasks: Set = set()
         self.running_tasks: Set = set()
-        self._config = config
+        self.config = config
         self.queues: dict = {}
 
         self.max_in_queue = int(
@@ -972,20 +976,28 @@ class CLITool:
             self.max_in_queue
         )
 
-        if isinstance(self._config, SectionProxy) and _is_true(
-            self._config.get("DEBUG")
-        ):
+        if _is_true(self._config.get("DEBUG")):
             for handler in self._logger.handlers:
                 handler.setLevel(logging.DEBUG)
 
     @property
-    def config(self):
+    def config(self) -> Union[SectionProxy, dict]:
         """Return the config object."""
         return self._config
 
     @config.setter
-    def config(self, val):
-        """Set the config object."""
+    def config(self, val: Union[RawConfigParser, SectionProxy, dict]) -> None:
+        """Keep a live view so interpolation and updates still work."""
+        if isinstance(val, RawConfigParser):
+            sections = val.sections()
+            if val.has_section("pytak"):
+                val = val["pytak"]
+            elif len(sections) <= 1:
+                val = val[sections[0] if sections else val.default_section]
+            else:
+                raise ValueError(
+                    "Pass a specific CLITool config section: " + ", ".join(sections)
+                )
         self._config = val
 
     async def create_workers(self, i_config):
