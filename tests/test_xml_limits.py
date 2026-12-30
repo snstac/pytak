@@ -1,6 +1,7 @@
 """Offline checks at the XML trust boundaries, including the size of reads."""
 
 import asyncio
+import zipfile
 from unittest import mock
 from xml.etree import ElementTree as ET
 
@@ -41,6 +42,27 @@ def test_preference_read_is_bounded():
     with mock.patch("builtins.open", stream):
         load_preferences("input.pref", ".")
     stream().read.assert_called_once_with(_xml.MAX_XML_BYTES + 1)
+
+
+@pytest.mark.parametrize(
+    "value, field",
+    [
+        ("", "connectString0"),
+        ("incomplete", "connectString0"),
+        ("host:invalid:ssl", "port"),
+        ("host:8089:ssl", "certificateLocation"),
+    ],
+)
+def test_incomplete_preference_package(tmp_path, value, field, monkeypatch):
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    package = tmp_path / "bad.zip"
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr(
+            "config.pref",
+            f"<preferences><entry key='connectString0'>{value}</entry></preferences>",
+        )
+    with pytest.raises(ValueError, match=field):
+        pytak.read_pref_package(str(package))
 
 
 def test_utf8_byte_limit_is_inclusive(monkeypatch):

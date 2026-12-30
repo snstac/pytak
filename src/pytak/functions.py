@@ -419,7 +419,8 @@ def find_file(search_dir: str, glob: str) -> str:
 def find_cert(search_dir: str, cert_path: str) -> str:
     """Find a cert file within a search dir after extracting the basename."""
     cert_file: str = os.path.basename(cert_path)
-    assert cert_file
+    if not cert_file:
+        raise ValueError("Invalid certificateLocation in preferences")
     return find_file(search_dir, cert_file)
 
 
@@ -454,8 +455,15 @@ def load_preferences(pref_path: str, search_dir: str) -> dict:
 
 def connectString2url(conn_str: str) -> str:  # pylint: disable=invalid-name
     """Convert a TAK-style connectString into a URL."""
-    uri_parts = conn_str.split(":")
-    return f"{uri_parts[2]}://{uri_parts[0]}:{uri_parts[1]}"
+    parts = conn_str.rsplit(":", 2)
+    if len(parts) != 3 or not all(parts):
+        raise ValueError("Invalid connectString0 in preferences")
+    host, port, scheme = parts
+    if not port.isdecimal() or not 1 <= int(port) <= 65535:
+        raise ValueError("Invalid connectString0 port in preferences")
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"{scheme}://{host}:{port}"
 
 
 def cot2xml(event: pytak.COTEvent) -> ET.Element:

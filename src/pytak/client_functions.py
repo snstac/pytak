@@ -1459,15 +1459,18 @@ def read_pref_package(pref_package: str) -> dict:
     pref_file: str = find_file(dp_path, "*.pref")
     prefs: dict = load_preferences(pref_file, dp_path)
 
-    connect_string: str = prefs.get("connect_string", "")
-    assert connect_string
+    connect_string = prefs.get("connect_string")
+    if not connect_string:
+        raise ValueError("Missing connectString0 in preferences")
     pref_config["COT_URL"] = connectString2url(connect_string)
 
-    cert_location: str = prefs.get("certificate_location", "")
-    assert os.path.exists(cert_location)
+    cert_location = prefs.get("certificate_location")
+    if not cert_location or not os.path.isfile(cert_location):
+        raise ValueError("Missing certificateLocation in preferences")
 
-    client_password: str = prefs.get("client_password", "")
-    assert client_password
+    client_password = prefs.get("client_password")
+    if not client_password:
+        raise ValueError("Missing clientPassword in preferences")
 
     import pytak.crypto_functions
 

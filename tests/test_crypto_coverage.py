@@ -14,7 +14,7 @@ from unittest import mock
 
 import pytest
 
-from pytak import crypto_classes, crypto_functions
+from pytak import client_functions, crypto_classes, crypto_functions
 from pytak.crypto_classes import CertificateEnrollment
 
 try:
@@ -366,6 +366,30 @@ def _load_out(path, password):
         return pkcs12.load_key_and_certificates(
             fd.read(), password.encode() if password else None
         )
+
+
+@pytest.mark.asyncio
+async def test_cached_enrollment_with_real_pkcs12(home, pki, monkeypatch):
+    """Only the network is fake: validate and decrypt the published file."""
+
+    async def probe(*args):
+        return "fingerprint"
+
+    async def enroll(self, **kwargs):
+        blob = _p12(pki["key"], pki["cert"], [pki["ca_cert"]], kwargs["passphrase"])
+        with open(kwargs["output_path"], "wb") as output:
+            output.write(blob)
+
+    monkeypatch.setattr(client_functions, "_server_cert_fingerprint_async", probe)
+    monkeypatch.setattr(CertificateEnrollment, "begin_enrollment", enroll)
+    result = await client_functions.resolve_tak_url(
+        "tak://com.atakmap.app/enroll?host=tak.test&username=user&token=dummy"
+    )
+    path = result["PYTAK_TLS_CLIENT_CERT"]
+    key, cert, _ = _load_out(path, result["PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"])
+    assert key is not None and cert == pki["cert"]
+    assert (home / ".pytak" / "certs").samefile(os.path.dirname(path))
+    assert not client_functions._cached_cert_valid(path, "wrong", buffer_days=0)
 
 
 # --- crypto_classes: tests -------------------------------------------------
