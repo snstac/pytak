@@ -322,7 +322,13 @@ What PyTAK does with a `tak://` URL:
 
 If the onboarding URL explicitly includes a port in `host=`, PyTAK uses that port instead. When the explicit port is the TAK streaming port (`8089`), PyTAK keeps `tls://<host>:8089`.
 
-Certificates are re-enrolled automatically when they are within 7 days of expiry.
+The cache uses one identity per host and username across streaming and WebSocket
+ports. PyTAK checks the certificate on the enrollment endpoint (8446), not the
+transport listener. A changed fingerprint or a missing fingerprint on a current
+entry triggers re-enrollment when the probe succeeds. If the probe is unavailable,
+a valid cache remains usable. Older port-specific and short-key entries are
+migrated on successful re-enrollment; the old files remain intact.
+Certificates are also re-enrolled when they are within 7 days of expiry.
 
 ### Export onboarding packages (`pytak dp`)
 

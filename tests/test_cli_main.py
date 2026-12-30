@@ -326,7 +326,7 @@ def test_clear_tak_cert_cache_removes_cached_files(tmp_path):
     p12.write_text("x")
     pwd.write_text("y")
 
-    with mock.patch("pytak.cli_main.Path.home", return_value=Path(tmp_path)):
+    with mock.patch("pathlib.Path.home", return_value=Path(tmp_path)):
         _clear_tak_cert_cache(tak_url)
 
     assert not p12.exists()

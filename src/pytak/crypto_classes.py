@@ -24,6 +24,7 @@ import warnings
 
 from pytak.crypto_functions import INSTALL_MSG, serialize_pkcs12_bundle
 from pytak._xml import MAX_XML_BYTES, parse_xml
+from pytak.constants import TAK_ENROLLMENT_PORT
 
 
 USE_CRYPTOGRAPHY = False
@@ -252,7 +253,7 @@ class CertificateEnrollment:
             CSR string or None if generation fails
         """
         try:
-            url = f"https://{domain}:8446/Marti/api/tls/config"
+            url = f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/config"
             auth = BasicAuth(username, password)
 
             async with session.get(url, auth=auth) as response:
@@ -400,11 +401,11 @@ class CertificateEnrollment:
             # Choose endpoint based on version
             if use_v2:
                 url = (
-                    f"https://{domain}:8446/Marti/api/tls/signClient/v2?clientUid=test"
+                    f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/signClient/v2?clientUid=test"
                 )
                 content_type = "application/pkcs10"
             else:
-                url = f"https://{domain}:8446/Marti/api/tls/signClient?clientUid=test"
+                url = f"https://{domain}:{TAK_ENROLLMENT_PORT}/Marti/api/tls/signClient?clientUid=test"
                 content_type = "application/pkcs10"
 
             auth = BasicAuth(username, password)

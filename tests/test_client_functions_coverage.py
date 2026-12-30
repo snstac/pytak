@@ -110,7 +110,7 @@ def test_cached_cert_valid_legacy_not_valid_after(tmp_path, days, expected):
     with mock.patch(
         "cryptography.hazmat.primitives.serialization.pkcs12."
         "load_key_and_certificates",
-        return_value=(None, cert, None),
+        return_value=(object(), cert, None),
     ):
         assert cf._cached_cert_valid(str(p12), "", buffer_days=30) is expected
 
@@ -162,8 +162,11 @@ async def test_server_cert_fingerprint_async_success_and_failure():
 
 
 @pytest.mark.asyncio
-async def test_resolve_tak_url_cache_hit_records_missing_server_fingerprint(tmp_path):
-    """A cache hit with no stored server fingerprint stores the current one."""
+async def test_missing_server_fingerprint_requires_enrollment(tmp_path):
+    """Do not pin the live fingerprint to a possibly stale cached certificate."""
+    async def enroll(self, **kwargs):
+        Path(kwargs["output_path"]).write_bytes(b"renewed")
+
     url = "tak://com.atakmap.app/enroll?host=takserver.example.com&username=u&token=t"
     with mock.patch("pathlib.Path.home", return_value=tmp_path):
         p12_path, pass_path = cf._cert_cache_paths(
@@ -173,14 +176,17 @@ async def test_resolve_tak_url_cache_hit_records_missing_server_fingerprint(tmp_
         Path(pass_path).write_text("secret")
         with mock.patch.object(
             cf, "_server_cert_fingerprint_async", _awaitable("fp1")
-        ), mock.patch.object(cf, "_cached_cert_valid", return_value=True):
+        ), mock.patch.object(cf, "_cached_cert_valid", return_value=True), mock.patch(
+            "pytak.crypto_classes.CertificateEnrollment.begin_enrollment", enroll
+        ):
             result = await cf.resolve_tak_url(url)
 
     fp_path = Path(cf._cert_cache_server_fingerprint_path(p12_path))
     assert fp_path.read_text() == "fp1"
     assert oct(fp_path.stat().st_mode & 0o777) == "0o600"
     assert result["PYTAK_TLS_CLIENT_CERT"] == p12_path
-    assert result["PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"] == "secret"
+    assert Path(p12_path).read_bytes() == b"renewed"
+    assert result["PYTAK_TLS_CERT_ENROLLMENT_PASSPHRASE"] != "secret"
 
 
 # ---------------------------------------------------------------------------
@@ -393,6 +399,8 @@ async def test_ws_factory_403_removes_cached_cert(tmp_path, monkeypatch):
     p12.write_bytes(b"p12")
     passfile = cache / "cached.pass"
     passfile.write_text("pw")
+    fingerprint = cache / "cached.server"
+    fingerprint.write_text("old")
     exc = aiohttp.WSServerHandshakeError(mock.MagicMock(), (), status=403)
     fake = _FakeWSSession(exc=exc)
     config = _section(
@@ -408,6 +416,7 @@ async def test_ws_factory_403_removes_cached_cert(tmp_path, monkeypatch):
             await cf.ws_factory(asyncio.Queue(), asyncio.Queue(), config)
     assert not p12.exists()
     assert not passfile.exists()
+    assert not fingerprint.exists()
     assert fake.closed
 
 

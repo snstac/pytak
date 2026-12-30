@@ -36,7 +36,6 @@ Unix pipe interface to the TAK network:
 
 import argparse
 import asyncio
-import hashlib
 import logging
 import os
 import re
@@ -44,10 +43,14 @@ import stat
 import sys
 import xml.etree.ElementTree as ET
 from configparser import RawConfigParser
-from pathlib import Path
 
 import pytak
 from pytak._xml import parse_xml
+from pytak.client_functions import (
+    _cert_cache_paths,
+    _previous_cache_paths,
+    _remove_cache_entry,
+)
 
 try:
     from pytak.constants import DEFAULT_WS_PATH
@@ -353,17 +356,9 @@ def _clear_tak_cert_cache(raw_url: str) -> None:
     hostname = params["hostname"]
     username = params["username"]
 
-    cache_dir = Path.home() / ".pytak" / "certs"
-    key = hashlib.sha256(f"{hostname}:{username}".encode()).hexdigest()[:16]
-    p12_path = cache_dir / f"{key}.p12"
-    pass_path = cache_dir / f"{key}.pass"
-    for path in (p12_path, pass_path):
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-        except OSError:
-            pass
+    identity = (hostname, params["port"], username)
+    for cert_path, _ in (_cert_cache_paths(*identity), *_previous_cache_paths(*identity)):
+        _remove_cache_entry(cert_path)
 
 
 def _tak_connection_candidates(raw_url: str, resolved_cot_url: str) -> list:
