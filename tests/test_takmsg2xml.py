@@ -66,3 +66,34 @@ def test_absent_battery_emits_no_status():
     no_batt = EUD_XML.replace(b"<status battery='87'/>", b"")
     event = _roundtrip(no_batt)
     assert event.find("./detail/status") is None
+
+
+def test_detail_preserves_siblings_and_escaped_text():
+    msg = xml2message(EUD_XML)
+    msg.cotEvent.detail.xmlDetail = "<a>one &amp; two</a><b/>"
+    root = ET.fromstring(_takmsg2xml(msg))
+    assert root.findtext("detail/a") == "one & two"
+    assert root.find("detail/b") is not None
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        '<!DOCTYPE a [<!ENTITY v "bad">]><a>&v;</a>',
+        "<a/></detail><b/>",
+        "<a>" * 65 + "</a>" * 65,
+        "<a>" + "x" * (1024 * 1024) + "</a>",
+        "<a>\x00</a>",
+    ],
+    ids=["declaration", "unbalanced", "deep", "large", "control"],
+)
+def test_rejected_detail_keeps_structured_fields(fragment):
+    msg = xml2message(EUD_XML)
+    msg.cotEvent.detail.xmlDetail = fragment
+    out = _takmsg2xml(msg)
+    assert len(out) < 4096
+    event = ET.fromstring(out)
+    assert event.find(".//a") is None
+    assert event.find(".//b") is None
+    assert event.find("detail/status").get("battery") == "87"
+    assert b"DOCTYPE" not in out

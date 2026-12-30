@@ -275,6 +275,7 @@ class FakeResponse:
     def __init__(self, status=200, body=b"", json_data=None, json_exc=None):
         self.status = status
         self._body = body
+        self.content = self
         self._json_data = json_data
         self._json_exc = json_exc
 
@@ -290,6 +291,10 @@ class FakeResponse:
 
     async def text(self):
         return self._body.decode("utf-8")
+
+    async def iter_chunked(self, size):
+        for start in range(0, len(self._body), size):
+            yield self._body[start : start + size]
 
     async def read(self):
         return self._body

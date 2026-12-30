@@ -33,6 +33,7 @@ from typing import Iterable, Mapping, NamedTuple, Optional, Tuple, Union
 from urllib.parse import ParseResult, urlparse, unquote, urlunparse
 
 import pytak
+from pytak._xml import MAX_XML_BYTES, parse_xml
 import pytak.crypto_classes  # pylint: disable=cyclic-import
 
 
@@ -425,10 +426,12 @@ def find_cert(search_dir: str, cert_path: str) -> str:
 
 def load_preferences(pref_path: str, search_dir: str) -> dict:
     """Load preferences file into a dict."""
-    with open(pref_path, "rb+") as pref_fd:
-        pref_data: bytes = pref_fd.read()
-
-    root: ET.Element = ET.fromstring(pref_data)
+    with open(pref_path, "rb") as pref_fd:
+        pref_data = pref_fd.read(MAX_XML_BYTES + 1)
+    try:
+        root = parse_xml(pref_data)
+    except (ET.ParseError, ValueError) as exc:
+        raise ValueError("Invalid or oversized preferences XML") from exc
     entries: list = root.findall(".//entry")
 
     prefs: dict = {
@@ -439,11 +442,12 @@ def load_preferences(pref_path: str, search_dir: str) -> dict:
 
     # Determine the COT URL, client certificate and password
     for entry in entries:
-        if entry.attrib["key"] == "connectString0":
+        key = entry.get("key")
+        if key == "connectString0":
             prefs["connect_string"] = entry.text
-        if entry.attrib["key"] == "clientPassword":
+        if key == "clientPassword":
             prefs["client_password"] = entry.text
-        if entry.attrib["key"] == "certificateLocation":
+        if key == "certificateLocation" and entry.text:
             prefs["certificate_location"] = find_cert(search_dir, entry.text)
 
     return prefs

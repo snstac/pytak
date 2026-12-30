@@ -4,6 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytak"
+dependencies = ["defusedxml>=0.7.1"]
 authors = [{name = "Greg Albrecht", email = "oss@undef.net"}]
 dynamic = ["version", "description", "readme", 
   "requires-python", "license", "maintainers", "keywords", "classifiers"]

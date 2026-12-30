@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import secrets
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -23,6 +23,7 @@ import urllib
 import warnings
 
 from pytak.crypto_functions import INSTALL_MSG, serialize_pkcs12_bundle
+from pytak._xml import MAX_XML_BYTES, parse_xml
 
 
 USE_CRYPTOGRAPHY = False
@@ -256,12 +257,15 @@ class CertificateEnrollment:
 
             async with session.get(url, auth=auth) as response:
                 response.raise_for_status()
-                response_text = await response.text()
-
-            self.logger.info(f"Received config response: {response_text}")
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(16384):
+                    if len(body) + len(chunk) > MAX_XML_BYTES:
+                        self.logger.error("Enrollment config exceeds XML byte limit")
+                        return None
+                    body.extend(chunk)
 
             # Parse XML response
-            csr_config = self._parse_config_xml(response_text)
+            csr_config = self._parse_config_xml(bytes(body))
             if not csr_config:
                 self.logger.error("Failed to parse config XML")
                 return None
@@ -278,7 +282,7 @@ class CertificateEnrollment:
             self.logger.error(f"Error generating CSR: {e}")
             return None
 
-    def _parse_config_xml(self, xml_content: str) -> Dict[str, str]:
+    def _parse_config_xml(self, xml_content: Union[str, bytes]) -> Dict[str, str]:
         """
         Parse the XML configuration response.
 
@@ -289,7 +293,7 @@ class CertificateEnrollment:
             Dictionary of configuration parameters
         """
         try:
-            root = ET.fromstring(xml_content)
+            root = parse_xml(xml_content)
             config = {}
 
             # Handle different XML structures - try both formats
@@ -311,10 +315,9 @@ class CertificateEnrollment:
                         if name and value:
                             config[name] = value
 
-            self.logger.debug(f"Parsed config: {config}")
             return config
-        except Exception as e:
-            self.logger.error(f"Error parsing XML config: {e}")
+        except (ET.ParseError, ValueError):
+            self.logger.error("Invalid or oversized enrollment config XML")
             return {}
 
     def _create_csr_from_config(self, config: Dict[str, str], private_key) -> str:

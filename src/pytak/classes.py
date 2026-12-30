@@ -46,6 +46,7 @@ from typing import Set, Union
 from configparser import ConfigParser, SectionProxy
 
 import pytak
+from pytak._xml import parse_xml
 
 try:
     import takproto  # type: ignore
@@ -133,12 +134,19 @@ def _takmsg2xml(msg) -> Optional[bytes]:
         d = cot.detail
         if d.xmlDetail:
             try:
-                # xmlDetail is a raw XML fragment; wrap it to parse, then graft children
-                frag = ET.fromstring(f"<x>{d.xmlDetail}</x>")
-                for child in frag:
-                    detail.append(child)
+                detail.extend(parse_xml(d.xmlDetail, fragment=True))
             except ET.ParseError:
-                detail.text = (detail.text or "") + d.xmlDetail
+                # Preserve the historical escaped-text fallback only for small,
+                # printable fragments. Never re-emit declarations or controls.
+                if (
+                    len(d.xmlDetail) <= 4096
+                    and d.xmlDetail.isprintable()
+                    and "<!" not in d.xmlDetail
+                ):
+                    detail.text = d.xmlDetail
+            except ValueError:
+                # Keep structured protobuf fields even when raw detail is unsafe.
+                pass
         if d.HasField("contact") and (d.contact.callsign or d.contact.endpoint):
             ET.SubElement(detail, "contact", {
                 k: v for k, v in [("callsign", d.contact.callsign), ("endpoint", d.contact.endpoint)] if v
@@ -426,7 +434,12 @@ class RXWorker(Worker):
         size = 0
         while True:
             try:
-                parts.append(await self.reader.readuntil(separator))
+                last = await self.reader.readuntil(separator)
+                if size + len(last) > _MAX_COT_EVENT_SIZE:
+                    raise _CoTEventTooLargeError(
+                        f"Inbound CoT event exceeds {_MAX_COT_EVENT_SIZE} bytes"
+                    )
+                parts.append(last)
                 return b"".join(parts)
             except asyncio.LimitOverrunError as exc:
                 size += exc.consumed

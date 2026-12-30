@@ -47,6 +47,7 @@ from configparser import RawConfigParser
 from pathlib import Path
 
 import pytak
+from pytak._xml import parse_xml
 
 try:
     from pytak.constants import DEFAULT_WS_PATH
@@ -69,7 +70,7 @@ _COT_START_TAG_RE = re.compile(rb"<event(?:[^>\"']|\"[^\"]*\"|'[^']*')*>")
 def _pretty_xml(data: bytes) -> bytes:
     """Return *data* pretty-printed as indented XML, or the original bytes on failure."""
     try:
-        root = ET.fromstring(data.decode("utf-8", errors="replace"))
+        root = parse_xml(data)
         # xml.etree.ElementTree.indent() is available in Python >=3.9.
         # Keep a local fallback for Python 3.7/3.8 test compatibility.
         if hasattr(ET, "indent"):
@@ -77,7 +78,7 @@ def _pretty_xml(data: bytes) -> bytes:
         else:
             _indent_xml(root, space="  ")
         return ET.tostring(root, encoding="unicode").encode("utf-8")
-    except ET.ParseError:
+    except (ET.ParseError, ValueError):
         return data
 
 
